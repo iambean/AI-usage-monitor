@@ -8,24 +8,16 @@ import XCTest
 final class CodexResetAnnouncementsViewTests: XCTestCase {
   func testMenuAndTrendButtonsOpenTheSameArchive() async throws {
     _ = NSApplication.shared
-    // Match the menu bar app so AppKit exposes the SwiftUI accessibility tree.
-    let oldPolicy = NSApp.activationPolicy()
-    NSApp.setActivationPolicy(.accessory)
-    defer { NSApp.setActivationPolicy(oldPolicy) }
-    NSApp.finishLaunching()
     let model = AppModel(previewStates: [.loading(.codex)])
     let controller = StatusBarController(
       model: model, notifications: NotificationCenter(),
       workspaceNotifications: NotificationCenter())
     let title = L10n.text("resets.heading", "Codex 重置公告")
-    func button(in object: AnyObject) -> AnyObject? {
-      if object.accessibilityLabel?() == L10n.text("resets.news", "重置公告") {
-        return object
+    func button(in view: NSView) -> NSButton? {
+      if let button = view as? NSButton, button.identifier?.rawValue == "codex-reset-announcements" {
+        return button
       }
-      for child in object.accessibilityChildren?() ?? [] {
-        if let result = button(in: child as AnyObject) { return result }
-      }
-      return nil
+      return view.subviews.compactMap { button(in: $0) }.first
     }
     func visibleArchives() -> [NSWindow] {
       NSApp.windows.filter { $0.isVisible && $0.title == title }
@@ -39,15 +31,17 @@ final class CodexResetAnnouncementsViewTests: XCTestCase {
     controller.togglePanel()
     try await Task.sleep(nanoseconds: 200_000_000)
     XCTAssertTrue(controller.panel.isVisible)
-    let menuButton = try XCTUnwrap(button(in: controller.panel))
-    XCTAssertEqual(menuButton.accessibilityPerformPress?(), true)
+    let menuButton = try XCTUnwrap(button(in: XCTUnwrap(controller.panel.contentView)))
+    XCTAssertEqual(menuButton.accessibilityLabel(), L10n.text("resets.news", "重置公告"))
+    menuButton.performClick(nil)
     try await Task.sleep(nanoseconds: 120_000_000)
     let first = try XCTUnwrap(visibleArchives().first)
     UsageTrendWindowController.shared.show(model: model)
     try await Task.sleep(nanoseconds: 200_000_000)
     let trend = try XCTUnwrap(UsageTrendWindowController.shared.window)
-    let trendButton = try XCTUnwrap(button(in: trend))
-    XCTAssertEqual(trendButton.accessibilityPerformPress?(), true)
+    let trendButton = try XCTUnwrap(button(in: XCTUnwrap(trend.contentView)))
+    XCTAssertEqual(trendButton.accessibilityLabel(), L10n.text("resets.news", "重置公告"))
+    trendButton.performClick(nil)
     try await Task.sleep(nanoseconds: 120_000_000)
     XCTAssertEqual(visibleArchives(), [first])
   }

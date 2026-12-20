@@ -7,6 +7,21 @@ import XCTest
 final class UsageTrendRegressionTests: XCTestCase {
   private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
+  func testOnlyStraightInteriorsAreOmittedFromMarksAndHoverStillUsesEverySample() {
+    func sample(_ offset: Double, _ value: Double) -> UsageHistoryPoint {
+      UsageHistoryPoint(providerID: .codex, metricID: "codex.primary", metricLabel: "Quota",
+        recordedAt: now.addingTimeInterval(offset), value: value, scale: .percent, unit: "%")
+    }
+    let samples = [sample(0, 100), sample(10, 90), sample(30, 70), sample(50, 70),
+      sample(70, 70), sample(80, 100), sample(8000, 100)]
+    let chart = UsageTrendChartData(points: samples)
+    XCTAssertEqual(chart.points, samples)
+    XCTAssertEqual(chart.linePoints, [0, 2, 4, 5, 6].map { samples[$0] })
+    XCTAssertEqual(chart.values(at: samples[1].recordedAt), [samples[1]])
+    XCTAssertEqual(chart.segments.count, 2)
+    XCTAssertTrue(chart.isIsolated(samples[6]))
+  }
+
   func testAddingAccountMetadataDoesNotHideLegacyQuotaHistory() {
     let history = (0..<100).map { point($0) } + [point(100, scope: "current")]
     let query = UsageTrendQuery(

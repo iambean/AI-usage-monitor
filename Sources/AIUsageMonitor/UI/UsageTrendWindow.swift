@@ -155,10 +155,8 @@ struct UsageTrendView: View {
           .pickerStyle(.segmented)
           .frame(maxWidth: 360)
           Spacer()
-          Button { CodexResetWindow.shared.show(model: model) } label: {
-            Label(L10n.text("resets.news", "重置公告"), systemImage: "megaphone")
-          }
-          .accessibilityIdentifier("codex-reset-announcements")
+          CodexResetNewsButton(model: model, iconOnly: false)
+            .fixedSize()
         }
       }
 
@@ -342,11 +340,12 @@ struct UsageTrendView: View {
   }
 
   private var chart: some View {
-    Chart {
-      ForEach(chartData.points) { point in
+    let valueLabel = L10n.text("trends.value", "用量")
+    return Chart {
+      ForEach(chartData.linePoints) { point in
         LineMark(
           x: .value("Time", point.recordedAt),
-          y: .value(L10n.text("trends.value", "用量"), point.value),
+          y: .value(valueLabel, point.value),
           series: .value("Segment", chartData.lineSeries(for: point))
         )
         .foregroundStyle(by: .value("Metric", point.metricLabel))
@@ -355,7 +354,7 @@ struct UsageTrendView: View {
         if chartData.isIsolated(point) {
           PointMark(
             x: .value("Time", point.recordedAt),
-            y: .value(L10n.text("trends.value", "用量"), point.value)
+            y: .value(valueLabel, point.value)
           )
           .foregroundStyle(by: .value("Metric", point.metricLabel))
         }
@@ -723,6 +722,7 @@ struct UsageTrendChartData: Equatable {
   static let empty = UsageTrendChartData(points: [])
 
   let points: [UsageHistoryPoint]
+  let linePoints: [UsageHistoryPoint]
   let segments: [[UsageHistoryPoint]]
   let seriesCounts: [String: Int]
   let latestPoints: [UsageHistoryPoint]
@@ -738,12 +738,28 @@ struct UsageTrendChartData: Equatable {
     segments = UsageHistoryInsights.segments(orderedPoints)
     var lineSeriesByPointID: [String: String] = [:]
     var isolatedPointIDs = Set<String>()
+    var interior = Set<String>()
     for segment in segments {
       guard let first = segment.first else { continue }
       let segmentID = first.id
-      for point in segment { lineSeriesByPointID[point.id] = segmentID }
+      for (index, point) in segment.enumerated() {
+        let id = point.id
+        lineSeriesByPointID[id] = segmentID
+        guard index > 0, index + 1 < segment.count else { continue }
+        let left = segment[index - 1], right = segment[index + 1]
+        let dt1 = point.recordedAt.timeIntervalSince(left.recordedAt)
+        let dt2 = right.recordedAt.timeIntervalSince(point.recordedAt)
+        // Linear marks need only the ends of each straight run. Keep the original
+        // sample index for hover, forecasts, counts, and export.
+        if dt1 > 0, dt2 > 0, left.metricLabel == point.metricLabel,
+          point.metricLabel == right.metricLabel,
+          (point.value - left.value) * dt2 == (right.value - point.value) * dt1 {
+          interior.insert(id)
+        }
+      }
       if segment.count == 1 { isolatedPointIDs.insert(first.id) }
     }
+    linePoints = interior.isEmpty ? orderedPoints : orderedPoints.filter { !interior.contains($0.id) }
     self.lineSeriesByPointID = lineSeriesByPointID
     self.isolatedPointIDs = isolatedPointIDs
     // Hover and headline values share one chronological index per visible window.

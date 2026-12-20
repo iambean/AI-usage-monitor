@@ -28,6 +28,43 @@ extension CodexResetAnnouncement.Kind {
   }
 }
 
+/// Both entry points expose the same native action, including in a non-key menu panel.
+struct CodexResetNewsButton: NSViewRepresentable {
+  let model: AppModel
+  let iconOnly: Bool
+
+  @MainActor
+  final class Coordinator: NSObject {
+    let model: AppModel
+    init(_ model: AppModel) { self.model = model }
+    @objc func openArchive() { CodexResetWindow.shared.show(model: model) }
+  }
+
+  func makeCoordinator() -> Coordinator { Coordinator(model) }
+
+  func makeNSView(context: Context) -> NSButton {
+    let button = NSButton(title: "", target: context.coordinator,
+      action: #selector(Coordinator.openArchive))
+    button.identifier = NSUserInterfaceItemIdentifier("codex-reset-announcements")
+    button.bezelStyle = .rounded
+    button.isBordered = !iconOnly
+    button.imagePosition = iconOnly ? .imageOnly : .imageLeading
+    button.image = NSImage(systemSymbolName: "megaphone", accessibilityDescription: nil)
+    if iconOnly {
+      button.contentTintColor = .secondaryLabelColor
+      button.symbolConfiguration = .init(pointSize: 11, weight: .regular)
+    }
+    return button
+  }
+
+  func updateNSView(_ button: NSButton, context: Context) {
+    let title = L10n.text("resets.news", "重置公告")
+    button.title = iconOnly ? "" : title
+    button.setAccessibilityLabel(title)
+    button.toolTip = title
+  }
+}
+
 struct CodexResetAnnouncementsView: View {
   @ObservedObject var model: AppModel
   var dismiss: () -> Void = {}

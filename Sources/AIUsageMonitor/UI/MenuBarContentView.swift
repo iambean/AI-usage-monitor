@@ -92,13 +92,8 @@ struct MenuBarContentView: View {
             .present()
         }
         if model.isProviderEnabled(.codex) {
-          Button { CodexResetWindow.shared.show(model: model) } label: {
-            Image(systemName: "megaphone").font(.system(size: 11))
-              .padding(6).contentShape(Rectangle())
-          }
-          .buttonStyle(.plain).foregroundStyle(.secondary)
-          .help(L10n.text("resets.news", "重置公告"))
-          .accessibilityLabel(L10n.text("resets.news", "重置公告"))
+          CodexResetNewsButton(model: model, iconOnly: true)
+            .frame(width: 26, height: 24)
         }
         Spacer()
         Button(L10n.text("common.quit", "退出")) { model.quit() }

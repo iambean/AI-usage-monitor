@@ -21,10 +21,9 @@ final class CodexExhaustionDecisionWindowTests: XCTestCase {
           onStop: {},
           onContinue: {},
           onDismiss: {}
-        )
+        ),
+        minimumHeight: 220
       )
-      XCTAssertGreaterThan(image.width, 700)
-      XCTAssertGreaterThan(image.height, 220)
       if status == .notRequested, let output = ProcessInfo.processInfo.environment["AI_USAGE_QA_OUTPUT"] {
         let png = try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
         try png.write(to: URL(fileURLWithPath: output).appendingPathComponent("codex-exhaustion-dialog.png"))
@@ -48,7 +47,7 @@ final class CodexExhaustionDecisionWindowTests: XCTestCase {
     XCTAssertEqual(continueCalls, 0)
   }
 
-  private func render<V: View>(_ content: V) throws -> CGImage {
+  private func render<V: View>(_ content: V, minimumHeight: CGFloat = 0) throws -> CGImage {
     _ = NSApplication.shared
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 430, height: 320),
@@ -73,14 +72,17 @@ final class CodexExhaustionDecisionWindowTests: XCTestCase {
     host.layoutSubtreeIfNeeded()
 
     let fittingSize = host.fittingSize
-    XCTAssertGreaterThan(fittingSize.width, 0)
-    XCTAssertGreaterThan(fittingSize.height, 0)
+    XCTAssertEqual(fittingSize.width, 430, accuracy: 1)
+    XCTAssertGreaterThan(fittingSize.height, minimumHeight)
     host.frame = NSRect(x: 0, y: 0, width: 430, height: fittingSize.height)
     host.layoutSubtreeIfNeeded()
 
     let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
     host.cacheDisplay(in: host.bounds, to: bitmap)
     let image = try XCTUnwrap(bitmap.cgImage)
+    let pixels = host.convertToBacking(host.bounds)
+    XCTAssertEqual(CGFloat(image.width), pixels.width, accuracy: 1)
+    XCTAssertEqual(CGFloat(image.height), pixels.height, accuracy: 1)
     window.close()
     return image
   }
