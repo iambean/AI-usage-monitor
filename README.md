@@ -61,6 +61,7 @@ used for the menu-bar summary. Provider order and the displayed window can be cu
 - Optional window/source/unit filters, sampling gaps, and quota-change events
 - Codex trends can show remaining or used allowance for each window and estimate when it may run out. Credit trends switch between the observed balance and estimated cumulative use, with the same exhaustion forecast.
 - Open the megaphone on the menu panel or Trends → Codex → Reset news to search Tibo’s announcements, completed resets and reset credits. Times are local. Each post links to the original on X.
+- New posts appear in a floating panel in the upper-right corner. This includes previews, completed resets, banked credits and posts with conflicting classifications. The first sync establishes a baseline. Each new post appears once, grouped with any other arrivals. The panel stays until dismissed without taking keyboard focus or requiring notification permissions.
 - Early resets are inferred from full reads up to 90 minutes apart for the same account and window. The remaining quota must recover to at least 95% before expiry, the deadline must advance by more than a minute, the known reset credit count must stay unchanged, and a completion post must match within 90 minutes. Previews, reset credits and conflicting reports never qualify. Late posts can update a prior observation. Repeated readings for the same reset within 30 minutes keep the first event time and preserve the underlying samples.
 - Codex trends record plan changes when a refresh first observes a different tier for the same account.
 - Explicit exhaustion estimates only when enough recent continuous samples are available
@@ -212,7 +213,7 @@ GitHub Release. Ordinary branch pushes do not publish a release.
 - AI Usage does not operate an intermediary server.
 - Provider requests are sent directly from the Mac to the corresponding
   provider.
-- With Codex enabled, the app checks the public [Codex Resets](https://codex-resets.com/api/docs) and [LimitReset](https://limitreset.net/api-docs) feeds about every 15 minutes. These community indexes may be incomplete or delayed. Requests contain no account details, credentials or usage. Posts are deduplicated by ID and cached separately in `codex-reset-announcements.json` for offline access.
+- With Codex enabled, the app checks the public [Codex Resets](https://codex-resets.com/api/docs) and [LimitReset](https://limitreset.net/api-docs) feeds about once per minute. These community indexes may be incomplete or delayed. Requests contain no account details, credentials or usage. Posts are deduplicated by ID and cached separately in `codex-reset-announcements.json` for offline access.
 - API keys are stored in the macOS Keychain and are not written to this
   repository.
 - Codex, Claude Code, and Kimi Code integrations read only the local state

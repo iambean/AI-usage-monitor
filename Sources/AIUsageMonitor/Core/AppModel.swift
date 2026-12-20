@@ -33,6 +33,7 @@ final class AppModel: ObservableObject {
   @Published private(set) var announcementSyncFailed = false
   private var lastAnnouncementAttempt: Date?
   private var announcementTask: Task<Void, Never>?
+  private let announcementPopup = CodexAnnouncementPopup()
   private var lastFullCodexRead: ProviderUsageState?
   private var maintenanceTask: Task<Void, Never>?
   private var checkedResets: [String: Date] = [:]
@@ -134,6 +135,7 @@ final class AppModel: ObservableObject {
       queue: .main
     ) { [weak self] _ in
       Task { @MainActor in
+        self?.refreshResetAnnouncements()
         if self?.preferences.refreshAfterWake == true {
           self?.refresh()
         } else {
@@ -339,6 +341,7 @@ final class AppModel: ObservableObject {
       if id == .codex {
         lastFullCodexRead = nil
         announcementTask?.cancel()
+        announcementPopup.dismiss()
       }
       if primaryProviderID == id {
         primaryProviderID = enabledProviderIDs.first ?? .codex
@@ -540,6 +543,7 @@ final class AppModel: ObservableObject {
     guard !isShuttingDown else { return }
     isShuttingDown = true
     hasStarted = false
+    announcementPopup.dismiss()
     exhaustionPresenter.dismiss()
     announcementTask?.cancel()
     maintenanceTask?.cancel()
@@ -860,7 +864,7 @@ final class AppModel: ObservableObject {
     guard hasStarted, !isPreview, !refreshingAnnouncements, isProviderEnabled(.codex) else { return }
     let now = Date()
     if !manual, let last = lastAnnouncementAttempt ?? resetArchive.lastSync,
-      (0..<900).contains(now.timeIntervalSince(last)) { return }
+      (0..<CodexResetArchive.pollInterval).contains(now.timeIntervalSince(last)) { return }
     lastAnnouncementAttempt = now
     refreshingAnnouncements = true
     let archive = resetArchive
@@ -868,10 +872,14 @@ final class AppModel: ObservableObject {
       defer { self?.refreshingAnnouncements = false }
       do {
         let updated = try await archive.refreshed()
-        guard !Task.isCancelled else { return }
-        self?.resetArchive = updated
-        self?.announcementSyncFailed = false
-        self?.reconcileAnnouncements()
+        guard let self, !Task.isCancelled, hasStarted, isProviderEnabled(.codex) else { return }
+        resetArchive = updated
+        announcementSyncFailed = false
+        reconcileAnnouncements()
+        announcementPopup.present(updated.freshPosts(since: archive)) { [weak self] in
+          guard let self else { return }
+          CodexResetWindow.shared.show(model: self, revealLatest: true)
+        }
       } catch {
         if !Task.isCancelled { self?.announcementSyncFailed = true }
       }

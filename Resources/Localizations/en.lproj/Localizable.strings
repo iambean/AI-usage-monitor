@@ -365,3 +365,7 @@
 "resets.partial" = "Partial sync · %@";
 "resets.updated" = "Last sync · %@";
 "resets.estimate" = "Estimated time · %@";
+"resets.alert.title" = "Codex reset news";
+"resets.alert.count" = "%d new";
+"resets.alert.close" = "Dismiss reset news";
+"resets.alert.open" = "View all posts";

@@ -204,7 +204,8 @@ final class CodexResetWindow: NSObject, NSWindowDelegate {
   static let shared = CodexResetWindow()
   private var window: NSWindow?
 
-  func show(model: AppModel) {
+  func show(model: AppModel, revealLatest: Bool = false) {
+    let needsContent = revealLatest || window == nil
     let panel: NSWindow
     if let window {
       panel = window
@@ -213,15 +214,17 @@ final class CodexResetWindow: NSObject, NSWindowDelegate {
         contentRect: NSRect(x: 0, y: 0, width: 650, height: 530),
         styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered,
         defer: false)
-      panel.contentView = NSHostingView(
-        rootView: CodexResetAnnouncementsView(model: model) {
-          [weak panel] in panel?.close()
-        })
       panel.contentMinSize = NSSize(width: 610, height: 450)
       panel.delegate = self
       panel.isReleasedWhenClosed = false
       panel.center()
       window = panel
+    }
+    if needsContent {
+      panel.contentView = NSHostingView(
+        rootView: CodexResetAnnouncementsView(model: model) {
+          [weak panel] in panel?.close()
+        })
     }
     panel.title = L10n.text("resets.heading", "Codex 重置公告")
     WindowPresentationPolicy.natural.apply(to: panel)

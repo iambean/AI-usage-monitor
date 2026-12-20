@@ -365,3 +365,7 @@
 "resets.partial" = "部分来源已同步 · %@";
 "resets.updated" = "上次同步 · %@";
 "resets.estimate" = "预告时间参考 · %@";
+"resets.alert.title" = "Codex 重置动态";
+"resets.alert.count" = "%d 条新消息";
+"resets.alert.close" = "关闭动态弹窗";
+"resets.alert.open" = "查看全部公告";

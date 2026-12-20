@@ -25,6 +25,16 @@ struct CodexResetArchive: Codable, Equatable, Sendable {
   var posts: [CodexResetAnnouncement] = []
   var lastSync: Date?
   var partial = false
+  // If only one source responds at first launch, the other may later backfill years of posts.
+  var initialBackfillCutoff: Date?
+
+  static let pollInterval: TimeInterval = 60
+
+  func freshPosts(since previous: Self) -> [CodexResetAnnouncement] {
+    guard previous.lastSync != nil || !previous.posts.isEmpty else { return [] }
+    let known = Set(previous.posts.map(\.id))
+    return posts.filter { !known.contains($0.id) && $0.date > (previous.initialBackfillCutoff ?? .distantPast) }
+  }
 
   private static var file: URL {
     FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -76,6 +86,9 @@ struct CodexResetArchive: Codable, Equatable, Sendable {
     updated.merge((first ?? []) + (second ?? []))
     updated.partial = first == nil || second == nil
     updated.lastSync = Date()
+    if lastSync == nil, posts.isEmpty, updated.partial {
+      updated.initialBackfillCutoff = updated.lastSync
+    }
     try updated.save()
     return updated
   }
