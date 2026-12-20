@@ -6,17 +6,17 @@
     <description>AI Usage app updates</description>
     <language>en</language>
     <item>
-      <title>Version 0.3.14</title>
-      <pubDate>Sun, 20 Dec 2026 05:31:12 +0000</pubDate>
-      <link>https://github.com/iambean/AI-usage-monitor/releases/tag/v0.3.14</link>
-      <sparkle:version>29</sparkle:version>
-      <sparkle:shortVersionString>0.3.14</sparkle:shortVersionString>
+      <title>Version 0.3.15</title>
+      <pubDate>Sun, 20 Dec 2026 10:54:26 +0000</pubDate>
+      <link>https://github.com/iambean/AI-usage-monitor/releases/tag/v0.3.15</link>
+      <sparkle:version>30</sparkle:version>
+      <sparkle:shortVersionString>0.3.15</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
       <enclosure
-        url="https://github.com/iambean/AI-usage-monitor/releases/download/v0.3.14/AI-Usage-0.3.14-arm64-adhoc.zip"
-        length="4142263"
+        url="https://github.com/iambean/AI-usage-monitor/releases/download/v0.3.15/AI-Usage-0.3.15-arm64-adhoc.zip"
+        length="4168077"
         type="application/octet-stream"
-        sparkle:edSignature="4AiA0wehvDvUAVCWuGtLVEWMvfRco3r8yjKSBJMp+G18ObWmvYvXta3HayNIajq6qC/ydeW92yQwBVoVNAFCAg==" />
+        sparkle:edSignature="GLsTNeUxq2ZmCWXjvg2e1qulMTWefQWk+5WP3gesEIdx+RaINcuYxGrpJP5y0vSWrSY8NT4R41ClCS+I4QrBAw==" />
     </item>
   </channel>
 </rss>
