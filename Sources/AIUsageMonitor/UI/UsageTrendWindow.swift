@@ -32,6 +32,18 @@ private enum UsageTrendRange: String, CaseIterable, Identifiable {
   }
 }
 
+private enum CodexTrendCategory: CaseIterable {
+  case remaining, used, credit
+
+  var title: String {
+    switch self {
+    case .remaining: return L10n.text("trends.codex.remaining", "剩余额度")
+    case .used: return L10n.text("trends.codex.used", "已用额度")
+    case .credit: return "Credit"
+    }
+  }
+}
+
 struct UsageTrendView: View {
   @EnvironmentObject private var model: AppModel
   var onProjectionChange: ((UsageTrendProjection) -> Void)?
@@ -40,6 +52,9 @@ struct UsageTrendView: View {
   @State private var selectedRange = UsageTrendRange.week
   @State private var selectedWindowID = ""
   @State private var selectedAccountID = UsageTrendAccountOption.all
+  @State private var selectedCreditAccountID = UsageTrendAccountOption.all
+  @State private var codexTrendCategory = CodexTrendCategory.remaining
+  @State private var showsCreditBalance = false
   @State private var projection = UsageTrendProjection.empty
   @State private var hoverState = UsageTrendHoverState()
   @State private var showEarlierEvents = false
@@ -86,6 +101,7 @@ struct UsageTrendView: View {
       hoverState.clear()
       rebuildChartData()
     }
+    .onChange(of: codexTrendMode) { _ in rebuildChartData() }
     .onChange(of: model.usageHistory) { _ in
       rebuildChartData()
     }
@@ -129,7 +145,24 @@ struct UsageTrendView: View {
         }
       }
 
-      if !projection.windows.isEmpty {
+      if selectedProviderID == .codex, providerIDs.contains(.codex) {
+        HStack {
+          Picker(L10n.text("trends.codex.view", "显示"), selection: $codexTrendCategory) {
+            ForEach(CodexTrendCategory.allCases, id: \.self) { category in
+              Text(category.title).tag(category)
+            }
+          }
+          .pickerStyle(.segmented)
+          .frame(maxWidth: 360)
+          Spacer()
+          Button { CodexResetWindow.shared.show(model: model) } label: {
+            Label(L10n.text("resets.news", "重置公告"), systemImage: "megaphone")
+          }
+          .accessibilityIdentifier("codex-reset-announcements")
+        }
+      }
+
+      if !isCreditTrend, !projection.windows.isEmpty {
         Picker(
           L10n.text("monitor.trendWindow", "额度窗口"),
           selection: Binding(
@@ -145,23 +178,29 @@ struct UsageTrendView: View {
               option.id)
           }
         }
-        if projection.accounts.count > 1 {
-          Picker(
-            L10n.text("trends.accountScope", "记录来源"),
-            selection: Binding(
-              get: { projection.selectedAccountID },
-              set: {
-                selectedAccountID = $0
-                rebuildChartData()
-              }
-            )
-          ) {
-            Text(L10n.text("trends.allLocalHistory", "全部本机记录")).tag(UsageTrendAccountOption.all)
-            ForEach(projection.accounts) { account in
-              Text(accountTitle(account)).tag(account.id)
+      }
+      if projection.accounts.count > 1 {
+        Picker(
+          L10n.text("trends.accountScope", "记录来源"),
+          selection: Binding(
+            get: { projection.selectedAccountID },
+            set: {
+              if isCreditTrend { selectedCreditAccountID = $0 } else { selectedAccountID = $0 }
+              rebuildChartData()
             }
+          )
+        ) {
+          if !isCreditTrend {
+            Text(L10n.text("trends.allLocalHistory", "全部本机记录")).tag(UsageTrendAccountOption.all)
+          }
+          ForEach(projection.accounts) { account in
+            Text(accountTitle(account)).tag(account.id)
           }
         }
+      }
+
+      if !providerIDs.isEmpty, isCreditTrend || !chartData.points.isEmpty {
+        chartHeader
       }
 
       if providerIDs.isEmpty {
@@ -175,45 +214,23 @@ struct UsageTrendView: View {
       } else if chartData.points.isEmpty {
         emptyState(
           symbol: "clock.arrow.circlepath",
-          text: L10n.text(
-            "trends.empty",
-            "成功刷新后，这里会显示用量变化"
-          )
+          text: isCreditConsumptionTrend
+            ? L10n.text("trends.codex.creditsEmpty", "同一账户有两次连续的余额采样后，即可查看 Credit 消耗估算。")
+            : L10n.text("trends.empty", "成功刷新后，这里会显示用量变化")
         )
       } else {
-        HStack(spacing: 8) {
-          ProviderIcon(
-            providerID: selectedProviderID,
-            fallbackSymbolName: selectedMetadata.symbolName,
-            size: 24
-          )
-          Text(selectedMetadata.name)
-            .font(.system(size: 14, weight: .semibold))
-          Spacer()
-          ForEach(latestPoints) { point in
-            VStack(alignment: .trailing, spacing: 1) {
-              Text(point.metricLabel)
-                .font(.system(size: 9))
-                .foregroundStyle(.secondary)
-              Text(displayText(for: point))
-                .font(.system(size: 12, weight: .semibold, design: .rounded))
-                .monospacedDigit()
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(
-              RoundedRectangle(cornerRadius: 7)
-                .fill(Color.primary.opacity(0.05))
-            )
-          }
-        }
-
         trendChart
           .frame(minHeight: 250)
         if model.preferences.showForecast {
-          Text(forecastText)
-            .font(.system(size: 11))
-            .foregroundStyle(.secondary)
+          TimelineView(.periodic(from: .now, by: 60)) { context in
+            forecastContent(at: context.date)
+          }
+        }
+        if isCreditConsumptionTrend {
+          Text(L10n.text(
+            "trends.codex.creditMethod",
+            "累计连续采样之间的余额减少量。到期、充值或余额调整可能影响估算。"))
+            .font(.system(size: 10)).foregroundStyle(.secondary)
         }
         let events = visibleEvents
         if !events.isEmpty {
@@ -226,8 +243,15 @@ struct UsageTrendView: View {
               .font(.caption)
             }
             ForEach(showEarlierEvents ? events : Array(events.suffix(4))) { event in
-              Text(UsageTrendFormatting.dateText(event.date) + " · " + event.title)
-                .font(.system(size: 10)).foregroundStyle(.secondary)
+              HStack(spacing: 6) {
+                Text(UsageTrendFormatting.dateText(event.date) + " · " + event.title)
+                  .foregroundStyle(.secondary)
+                if let id = event.codexAnnouncementID, let url = CodexResetAnnouncement.postURL(id) {
+                  Link(L10n.text("resets.original", "原帖 ↗"), destination: url)
+                    .help(L10n.text("resets.reason", "根据本机额度和重置时间变化，匹配 Tibo 的完成公告。"))
+                }
+              }
+              .font(.system(size: 10))
             }
           }
         }
@@ -257,6 +281,44 @@ struct UsageTrendView: View {
       .background(viewportBounds("footer"))
     }
     .padding(24)
+  }
+
+  private var chartHeader: some View {
+    HStack(spacing: 8) {
+      ProviderIcon(
+        providerID: selectedProviderID,
+        fallbackSymbolName: selectedMetadata.symbolName,
+        size: 24
+      )
+      Text(selectedMetadata.name)
+        .font(.system(size: 14, weight: .semibold))
+      Spacer()
+
+      if isCreditTrend {
+        let label = showsCreditBalance
+          ? L10n.text("trends.codex.creditBalanceMode", "剩余余额")
+          : L10n.text("trends.codex.creditConsumptionMode", "累计消耗")
+        Toggle(label, isOn: $showsCreditBalance)
+          .toggleStyle(.switch)
+          .controlSize(.small)
+          .accessibilityLabel(L10n.text("trends.codex.showCreditBalance", "显示余额"))
+          .padding(.trailing, latestPoints.isEmpty ? 0 : 4)
+      }
+
+      ForEach(latestPoints) { point in
+        VStack(alignment: .trailing, spacing: 1) {
+          Text(point.metricLabel)
+            .font(.system(size: 9))
+            .foregroundStyle(.secondary)
+          Text(displayText(for: point))
+            .font(.system(size: 12, weight: .semibold, design: .rounded))
+            .monospacedDigit()
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.05)))
+      }
+    }
   }
 
   private func viewportBounds(_ region: String) -> some View {
@@ -330,6 +392,17 @@ struct UsageTrendView: View {
   }
 
   private var chartData: UsageTrendChartData { projection.chartData }
+  private var codexTrendMode: CodexTrendMode {
+    switch codexTrendCategory {
+    case .remaining: return .remaining
+    case .used: return .used
+    case .credit: return showsCreditBalance ? .creditRemaining : .creditConsumption
+    }
+  }
+  private var isCreditTrend: Bool { selectedProviderID == .codex && codexTrendMode.isCredit }
+  private var isCreditConsumptionTrend: Bool {
+    selectedProviderID == .codex && codexTrendMode == .creditConsumption
+  }
 
   private func accountTitle(_ account: UsageTrendAccountOption) -> String {
     if account.id == UsageTrendAccountOption.legacy {
@@ -350,25 +423,61 @@ struct UsageTrendView: View {
     let scopes = Set(chartData.points.map(\.accountScope))
     return model.usageEvents.filter {
       $0.providerID == selectedProviderID
+        && (!isCreditTrend || $0.kind == .planChange)
         && (scopes.contains($0.accountScope) || $0.previousScope.map { scopes.contains($0) } == true)
-        && ($0.metricID == nil || metricIDs.contains($0.metricID!))
+        && $0.matches(metricIDs)
         && $0.date >= cutoff && $0.date <= now
     }
   }
 
-  private var forecastText: String {
-    if chartData.latestPoints.count > 1 {
-      return L10n.text("trends.chooseForecastSource", "选择单个用量窗口与记录来源后可查看估算。")
+  private func forecastContent(at now: Date) -> some View {
+    let state = model.state(for: selectedProviderID)
+    let forecasts = projection.forecasts.filter { forecast in
+      let window = state?.metrics.first { $0.id == forecast.point.metricID }
+      let reset = state?.accountScope == forecast.point.accountScope ? window?.resetsAt : nil
+      return now.timeIntervalSince(forecast.point.recordedAt) <= UsageHistoryInsights.maximumContinuousGap
+        && (forecast.estimatedAt.map { $0 > now } ?? true)
+        && (reset.map { $0 > now } ?? true)
     }
-    guard let estimate = UsageHistoryInsights.estimatedExhaustion(chartData.points) else {
-      return L10n.text("monitor.insufficientForecast", "连续样本不足、数据过旧或近期没有消耗，暂不预测耗尽时间。")
+    return VStack(alignment: .leading, spacing: 4) {
+      if forecasts.isEmpty {
+        let needsSource = !isCreditTrend && chartData.latestPoints.count > 1
+          && (selectedProviderID != .codex
+            || (projection.selectedAccountID == UsageTrendAccountOption.all && projection.accounts.count > 1
+              && !projection.accounts.contains { $0.id == model.state(for: .codex)?.accountScope }))
+        Text(needsSource
+          ? L10n.text("trends.chooseForecastSource", "选择单个用量窗口与记录来源后可查看估算。")
+          : L10n.text("monitor.insufficientForecast", "连续样本不足、数据过旧或近期没有消耗，暂不预测耗尽时间。"))
+      } else {
+        ForEach(forecasts) { forecast in
+          if !isCreditTrend, chartData.windowLatestPoints.count > 1 {
+            Text(forecast.point.metricLabel + " · " + forecastText(forecast, now: now))
+          } else {
+            Text(forecastText(forecast, now: now))
+          }
+        }
+      }
     }
-    if let metricID = chartData.points.last?.metricID,
-      let reset = model.state(for: selectedProviderID)?.metrics.first(where: { $0.id == metricID })?
-        .resetsAt,
-      reset > Date(), estimate > reset
+    .font(.system(size: 11))
+    .foregroundStyle(.secondary)
+  }
+
+  private func forecastText(_ forecast: UsageTrendForecast, now: Date) -> String {
+    guard let estimate = forecast.estimatedAt else {
+      return isCreditTrend
+        ? L10n.text("trends.codex.creditsExhausted", "最近一次刷新时 Credit 余额已耗尽。")
+        : L10n.text("trends.codex.quotaExhausted", "最近一次刷新时额度已用完。")
+    }
+    if let state = model.state(for: selectedProviderID), state.accountScope == forecast.point.accountScope,
+      let reset = state.metrics.first(where: { $0.id == forecast.point.metricID })?.resetsAt,
+      reset > now, estimate >= reset
     {
       return L10n.text("monitor.forecastCoversReset", "按近期速度，预计可用至本轮重置（估算）。")
+    }
+    if isCreditTrend {
+      return L10n.format(
+        "trends.codex.creditForecast", "按近期余额变化，预计在 %@耗尽。",
+        UsagePresentation.fullDate(estimate))
     }
     return L10n.format(
       "monitor.forecastExhaustion", "按近期速度，可能在 %@耗尽（估算，未考虑后续重置或充值）。",
@@ -397,11 +506,14 @@ struct UsageTrendView: View {
       duration: selectedRange.duration,
       currentAccountScope: model.state(for: selectedProviderID)?.accountScope,
       now: Date(), preferredMetricID: model.state(for: selectedProviderID)?.summaryMetric?.id,
-      language: model.appLanguage)
+      language: model.appLanguage, codexMode: codexTrendMode)
     projection = query.projection(
-      selectedWindowID: selectedWindowID, selectedAccountID: selectedAccountID)
-    selectedWindowID = projection.selectedWindowID
-    selectedAccountID = projection.selectedAccountID
+      selectedWindowID: isCreditTrend ? "" : selectedWindowID,
+      selectedAccountID: isCreditTrend ? selectedCreditAccountID : selectedAccountID)
+    if !isCreditTrend {
+      selectedWindowID = projection.selectedWindowID
+      selectedAccountID = projection.selectedAccountID
+    }
     onProjectionChange?(projection)
   }
 
@@ -548,7 +660,7 @@ private struct UsageTrendHoverOverlay: View {
 }
 
 @MainActor
-private enum UsageTrendFormatting {
+enum UsageTrendFormatting {
   private static var numberFormatters: [String: NumberFormatter] = [:]
   private static var dateFormatters: [String: DateFormatter] = [:]
 

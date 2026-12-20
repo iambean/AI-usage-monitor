@@ -173,6 +173,71 @@ final class CodexUsageParserTests: XCTestCase {
     XCTAssertEqual(state.summary, .availablePercent(0))
   }
 
+  func testPreservesFractionalAvailabilityForExhaustionDetection() throws {
+    let state = try CodexUsageParser.parse(result: .object([
+      "rateLimits": .object([
+        "limitId": .string("codex"),
+        "secondary": .object([
+          "usedPercent": .number(99.6),
+          "windowDurationMins": .number(10_080),
+        ]),
+      ])
+    ]))
+
+    XCTAssertEqual(state.metrics.first?.value.value ?? -1, 0.4, accuracy: 0.000_001)
+    XCTAssertEqual(state.codexUsageSnapshotSource, .full)
+  }
+
+  func testOrdinaryUsagePermissionIsParsedAndRollingSourceIsMarked() throws {
+    let initial = try CodexUsageParser.parse(result: .object([
+      "ordinaryUsageAllowed": .bool(true),
+      "rateLimits": .object([
+        "limitId": .string("codex"),
+        "secondary": .object([
+          "usedPercent": .number(100),
+          "windowDurationMins": .number(10_080),
+        ]),
+      ])
+    ]))
+    XCTAssertEqual(initial.codexOrdinaryUsageAllowed, true)
+
+    let updated = CodexUsageParser.parseNotification(
+      params: .object([
+        "rateLimits": .object([
+          "limitId": .string("codex"),
+          "secondary": .object([
+            "usedPercent": .number(100),
+            "windowDurationMins": .number(10_080),
+          ]),
+        ])
+      ]),
+      merging: initial
+    )
+    XCTAssertEqual(updated?.codexUsageSnapshotSource, .rollingNotification)
+    XCTAssertEqual(updated?.codexOrdinaryUsageAllowed, true)
+  }
+
+  func testResetOnlyNotificationCannotRemainMarkedAsFullSnapshot() throws {
+    let initial = try CodexUsageParser.parse(result: .object([
+      "rateLimits": .object([
+        "limitId": .string("codex"),
+        "secondary": .object([
+          "usedPercent": .number(99),
+          "windowDurationMins": .number(10_080),
+        ]),
+      ])
+    ]))
+    let updated = CodexUsageParser.parseNotification(
+      params: .object([
+        "rateLimitResetCredits": .object(["availableCount": .number(0)])
+      ]),
+      merging: initial
+    )
+
+    XCTAssertEqual(updated?.codexUsageSnapshotSource, .rollingNotification)
+    XCTAssertEqual(updated?.metrics, initial.metrics)
+  }
+
   func testSparseNotificationKeepsUnchangedWindow() throws {
     let initial = try CodexUsageParser.parse(
       result: .object([

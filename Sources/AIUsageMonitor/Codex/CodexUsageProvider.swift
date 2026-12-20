@@ -24,9 +24,12 @@ actor CodexUsageProvider: UsageProvider {
   private var accountGeneration = 0
   private var accountRefreshPending = false
   private var lastAuthenticationRecoveryAt: Date?
+  private var exhaustionMonitoringEnabled = false
+  private var lastExhaustionProbeAt: Date?
 
-  init(executablePath: String) {
+  init(executablePath: String, exhaustionMonitoringEnabled: Bool = false) {
     client = CodexAppServerClient(executablePath: executablePath)
+    self.exhaustionMonitoringEnabled = exhaustionMonitoringEnabled
   }
 
   func updates() -> AsyncStream<ProviderUsageState> {
@@ -61,6 +64,14 @@ actor CodexUsageProvider: UsageProvider {
   func setRefreshRole(_ role: ProviderRefreshRole) async {
     guard refreshRole != role else { return }
     refreshRole = role
+    if isStarted {
+      restartPolling()
+    }
+  }
+
+  func setExhaustionMonitoringEnabled(_ enabled: Bool) async {
+    guard exhaustionMonitoringEnabled != enabled else { return }
+    exhaustionMonitoringEnabled = enabled
     if isStarted {
       restartPolling()
     }
@@ -127,8 +138,10 @@ actor CodexUsageProvider: UsageProvider {
     do {
       let state = try await readUsageWithAuthenticationRecovery()
       guard generation == accountGeneration else { return false }
+      let previousDelay = nextRefreshDelay
       currentState = state
       consecutiveFailures = 0
+      if exhaustionMonitoringEnabled && previousDelay != nextRefreshDelay { restartPolling() }
       continuation?.yield(state)
       return true
     } catch {
@@ -217,16 +230,40 @@ actor CodexUsageProvider: UsageProvider {
       return
     }
 
+    let previousDelay = nextRefreshDelay
+    let previousWeekly = currentState?.metrics.first(where: CodexExhaustionDetector.isDefaultWeekly)
     currentState = state
     consecutiveFailures = 0
     continuation?.yield(state)
+    guard exhaustionMonitoringEnabled, refreshRole != .suspended else { return }
+    if previousDelay != nextRefreshDelay { restartPolling() }
+
+    // Verify the first reported zero against the account endpoint. Later sparse
+    // updates share the ordinary polling task, including while a read is in flight.
+    if state.accountScope != nil, !isRefreshing, previousWeekly?.value.value != 0,
+      state.metrics.first(where: CodexExhaustionDetector.isDefaultWeekly)?.value.value == 0,
+      lastExhaustionProbeAt.map({ Date().timeIntervalSince($0) >= 30 }) ?? true
+    {
+      lastExhaustionProbeAt = Date()
+      Task { [weak self] in _ = await self?.performRefresh(bypassingManualThrottle: true) }
+    }
   }
 
   private var nextRefreshDelay: TimeInterval? {
-    ProviderRefreshPolicy.failureDelay(
-      baseInterval: 300,
-      role: refreshRole,
-      consecutiveFailures: consecutiveFailures
-    )
+    var interval: TimeInterval = 300
+    var role = refreshRole
+    if exhaustionMonitoringEnabled {
+      if role == .secondary { role = .primary }
+      if let state = currentState,
+        let weekly = state.metrics.first(where: CodexExhaustionDetector.isDefaultWeekly),
+        weekly.value.kind == .availablePercent,
+        weekly.value.value <= 2,
+        weekly.value.value > 0 || state.codexUsageSnapshotSource == .rollingNotification
+      {
+        interval = 30
+      }
+    }
+    return ProviderRefreshPolicy.failureDelay(
+      baseInterval: interval, role: role, consecutiveFailures: consecutiveFailures)
   }
 }

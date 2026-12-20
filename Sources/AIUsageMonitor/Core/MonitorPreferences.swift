@@ -1,6 +1,25 @@
 import Foundation
 import SwiftUI
 
+enum CodexExhaustionMode: String, CaseIterable {
+  case off
+  case remind
+  case interrupt
+
+  var title: String {
+    switch self {
+    case .off: L10n.text("exhaustion.mode.off", "关闭")
+    case .remind: L10n.text("exhaustion.mode.remind", "弹窗提醒，任务继续")
+    case .interrupt: L10n.text("exhaustion.mode.interrupt", "中断当前任务并提醒")
+    }
+  }
+
+  @MainActor
+  func initialStopResult(using stop: () -> CodexStopResult) -> CodexStopResult {
+    self == .interrupt ? stop() : .notRequested
+  }
+}
+
 struct UsageAlertRule: Codable, Equatable {
   var enabled = false
   var thresholds: [Double] = [20, 10, 5]
@@ -24,6 +43,13 @@ struct MonitorPreferences: Codable, Equatable {
   var quietStartHour = 22
   var quietEndHour = 8
   var snoozedUntil: Date?
+  // Optional so preferences saved before this feature still decode.
+  private(set) var codexExhaustionBehavior: String?
+
+  var codexExhaustionMode: CodexExhaustionMode {
+    get { codexExhaustionBehavior.flatMap(CodexExhaustionMode.init(rawValue:)) ?? .off }
+    set { codexExhaustionBehavior = newValue.rawValue }
+  }
 
   static let storageKey = "monitor-preferences-v1"
 

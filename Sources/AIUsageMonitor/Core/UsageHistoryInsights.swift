@@ -18,14 +18,28 @@ struct UsageHistoryEvent: Identifiable, Codable, Equatable {
   let metricID: String?
   let accountScope: String?
   let date: Date
-  let kind: Kind
+  var kind: Kind
   var previousScope: String?
   var previousPlan: String?
   var newPlan: String?
   var fiveHourPercentBefore: Int?
   var fiveHourPercentAfter: Int?
+  var codexResetChanges: [CodexResetChange]?
+  var codexAnnouncementID: String?
+
+  func matches(_ metricIDs: Set<String>) -> Bool {
+    guard let metricID else { return true }
+    return metricIDs.contains(metricID)
+      || codexResetChanges?.contains(where: { metricIDs.contains($0.metricID) }) == true
+  }
 
   var title: String {
+    if let changes = codexResetChanges, !changes.isEmpty {
+      let label = codexAnnouncementID == nil
+        ? L10n.text("monitor.resetRecovery", "额度恢复")
+        : L10n.text("monitor.openAIEarlyReset", "OpenAI 官方提前重置")
+      return ([label] + changes.map(\.title)).joined(separator: " · ")
+    }
     if kind == .planChange, let previousPlan, let newPlan {
       func name(_ tier: String) -> String {
         switch tier {
@@ -68,7 +82,7 @@ enum UsageHistoryInsights {
   static func events(previous: ProviderUsageState?, current: ProviderUsageState)
     -> [UsageHistoryEvent]
   {
-    guard let previous, previous.status == .connected, current.status == .connected,
+    guard let previous, previous.id == current.id, previous.status == .connected, current.status == .connected,
       previous.accountScope == current.accountScope
     else { return [] }
     return current.metrics.compactMap { metric in
@@ -97,9 +111,15 @@ enum UsageHistoryInsights {
       } else {
         return nil
       }
-      return UsageHistoryEvent(
+      var event = UsageHistoryEvent(
         providerID: current.id, metricID: metric.id,
         accountScope: current.accountScope, date: current.updatedAt ?? .now, kind: kind)
+      if kind == .increase, let change = CodexResetChange(
+        previous: previous, current: current, old: old, metric: metric)
+      {
+        event.codexResetChanges = [change]
+      }
+      return event
     }
   }
 
@@ -124,13 +144,15 @@ enum UsageHistoryInsights {
   static func estimatedExhaustion(_ points: [UsageHistoryPoint], now: Date = Date()) -> Date? {
     let ordered = points.sorted { $0.recordedAt < $1.recordedAt }
     guard Set(ordered.map(\.seriesID)).count == 1, let last = ordered.last,
-      last.scale != .quantity, last.value > 0,
+      (last.scale != .quantity || last.metricID == UsageHistoryStore.codexCreditBalanceMetricID),
+      last.value > 0,
       now.timeIntervalSince(last.recordedAt) >= 0,
       now.timeIntervalSince(last.recordedAt) <= maximumContinuousGap
     else { return nil }
     var tail: [UsageHistoryPoint] = [last]
     for point in ordered.dropLast().reversed() {
       guard let next = tail.first,
+        next.metricLabel == point.metricLabel,
         next.recordedAt.timeIntervalSince(point.recordedAt) <= maximumContinuousGap,
         next.value <= point.value,
         last.recordedAt.timeIntervalSince(point.recordedAt) <= 24 * 3_600

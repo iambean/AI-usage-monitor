@@ -65,6 +65,10 @@ struct CodexCreditBalanceView: View {
   }
 
   private var amountText: String {
+    Self.amountText(credits)
+  }
+
+  static func amountText(_ credits: CodexCreditBalance) -> String {
     switch credits.amount {
     case .balance(let amount):
       return amount.formatted(

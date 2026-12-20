@@ -21,6 +21,25 @@ final class UsageHistoryStoreTests: XCTestCase {
     XCTAssertEqual(UsageHistoryStore.record(failed, in: points, now: now), points)
   }
 
+  func testCreditSamplingKeepsRapidSpendAndTopUpWithoutRecordingSparseUpdates() {
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    var samples: [UsageHistoryPoint] = []
+    for (offset, balance) in ["1234.5", "1214.25", "1500"].enumerated() {
+      let time = start.addingTimeInterval(Double(offset) * 15)
+      var codex = state(status: .connected, value: .availablePercent(80), updatedAt: time)
+      codex.accountScope = "test-account"
+      codex.codexCredits = CodexCreditBalance(snapshot: .object(["balance": .string(balance)]))
+      codex.codexUsageSnapshotSource = .rollingNotification
+      let rolling = UsageHistoryStore.record(codex, in: samples, now: time)
+      XCTAssertEqual(rolling.filter { $0.scale == .quantity }.count, offset)
+      codex.codexUsageSnapshotSource = .full
+      samples = UsageHistoryStore.record(codex, in: samples, now: time)
+    }
+    let balances = samples.filter { $0.metricID == UsageHistoryStore.codexCreditBalanceMetricID }
+    XCTAssertEqual(balances.map(\.value), [1234.5, 1214.25, 1500])
+    XCTAssertEqual(balances.map(\.accountScope), ["test-account", "test-account", "test-account"])
+  }
+
   func testDeduplicatesUnchangedSamplesAndReplacesRapidChanges() {
     let start = Date(timeIntervalSince1970: 1_800_000_000)
     let initial = UsageHistoryStore.record(

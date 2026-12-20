@@ -194,6 +194,11 @@ enum ProviderConnectionStatus: String, Codable, Sendable {
   case error
 }
 
+enum CodexUsageSnapshotSource: String, Codable, Sendable, Equatable {
+  case full
+  case rollingNotification
+}
+
 enum UsageValueKind: String, Codable, Sendable {
   case availablePercent
   case remaining
@@ -260,6 +265,7 @@ struct UsageValue: Codable, Sendable, Equatable {
   var displayText: String {
     switch kind {
     case .availablePercent:
+      if value > 0 && value < 0.1 { return "<\(Self.number(0.1))%" }
       return "\(Self.number(value))%"
     case .remaining:
       if let total {
@@ -382,6 +388,8 @@ struct ProviderUsageState: Identifiable, Codable, Sendable, Equatable {
   var messageAction: ProviderMessageAction?
   var codexCredits: CodexCreditBalance?
   var codexCreditGrant: CodexCreditGrant?
+  var codexUsageSnapshotSource: CodexUsageSnapshotSource?
+  var codexOrdinaryUsageAllowed: Bool?
   var resetCredits: CodexResetCredits?
   var accountLabel: String?
   var accountScope: String?
@@ -400,6 +408,8 @@ struct ProviderUsageState: Identifiable, Codable, Sendable, Equatable {
     messageAction: ProviderMessageAction? = nil,
     codexCredits: CodexCreditBalance? = nil,
     codexCreditGrant: CodexCreditGrant? = nil,
+    codexUsageSnapshotSource: CodexUsageSnapshotSource? = nil,
+    codexOrdinaryUsageAllowed: Bool? = nil,
     resetCredits: CodexResetCredits? = nil,
     accountLabel: String? = nil,
     accountScope: String? = nil
@@ -416,6 +426,8 @@ struct ProviderUsageState: Identifiable, Codable, Sendable, Equatable {
     self.messageAction = messageAction
     self.codexCredits = codexCredits
     self.codexCreditGrant = codexCreditGrant
+    self.codexUsageSnapshotSource = codexUsageSnapshotSource
+    self.codexOrdinaryUsageAllowed = codexOrdinaryUsageAllowed
     self.resetCredits = resetCredits
     self.accountLabel = accountLabel
     self.accountScope = accountScope
@@ -532,6 +544,8 @@ struct ProviderUsageState: Identifiable, Codable, Sendable, Equatable {
     state.messageAction = nil
     state.codexCredits = nil
     state.codexCreditGrant = nil
+    state.codexUsageSnapshotSource = nil
+    state.codexOrdinaryUsageAllowed = nil
     state.resetCredits = nil
     state.accountLabel = nil
     state.accountScope = nil

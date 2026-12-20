@@ -23,6 +23,7 @@ struct UsageHistoryLocalization {
       ("usage.teamSpend", "本周期团队支出", "Team spend this cycle"),
       ("usage.teamMembers", "团队成员", "Team members"),
       ("usage.apiBalance", "API 可用余额", "Available API balance"),
+      ("codexCredits.title", "Credit 余额", "Credit balance"),
     ]
     var labels: [String: String] = [:]
     for (key, chinese, englishText) in entries {

@@ -1,5 +1,14 @@
 import Foundation
 
+enum CodexTrendMode {
+  case remaining
+  case used
+  case creditConsumption
+  case creditRemaining
+
+  var isCredit: Bool { self == .creditConsumption || self == .creditRemaining }
+}
+
 struct UsageTrendWindowOption: Identifiable, Equatable {
   static let all = "all-windows"
   let id: String
@@ -19,7 +28,7 @@ struct UsageTrendAccountOption: Identifiable, Equatable {
 struct UsageTrendProjection: Equatable {
   static let empty = UsageTrendProjection(
     windows: [], accounts: [], selectedWindowID: "", selectedAccountID: UsageTrendAccountOption.all,
-    chartData: .empty, includesLegacy: false)
+    chartData: .empty, includesLegacy: false, forecasts: [])
 
   let windows: [UsageTrendWindowOption]
   let accounts: [UsageTrendAccountOption]
@@ -27,6 +36,14 @@ struct UsageTrendProjection: Equatable {
   let selectedAccountID: String
   let chartData: UsageTrendChartData
   let includesLegacy: Bool
+  let forecasts: [UsageTrendForecast]
+}
+
+struct UsageTrendForecast: Identifiable, Equatable {
+  let point: UsageHistoryPoint
+  let estimatedAt: Date?
+
+  var id: String { point.seriesID }
 }
 
 // Build a stable snapshot once per selection/data change. Never rebuild the option list
@@ -37,25 +54,26 @@ struct UsageTrendQuery {
   private let currentAccountScope: String?
   private let preferredScale: UsageHistoryScale
   private let preferredUnit: String?
+  private let codexMode: CodexTrendMode
   private let now: Date
   let windows: [UsageTrendWindowOption]
 
   init(
     history: [UsageHistoryPoint], providerID: ProviderID, duration: TimeInterval,
     currentAccountScope: String?, now: Date, preferredMetricID: String? = nil,
-    language: AppLanguage = AppLanguageStore.load()
+    language: AppLanguage = AppLanguageStore.load(), codexMode: CodexTrendMode = .remaining
   ) {
+    let mode = providerID == .codex ? codexMode : .remaining
+    self.codexMode = mode
     let localization = UsageHistoryLocalization(language: language)
     var translatedLabels: [String: String] = [:]
     providerPoints = history.filter {
       $0.providerID == providerID && $0.recordedAt <= now
+        && Self.matchesMode($0, mode: mode)
     }.map { point in
       let label = translatedLabels[point.metricLabel] ?? localization.label(point.metricLabel)
       translatedLabels[point.metricLabel] = label
-      return UsageHistoryPoint(
-        providerID: point.providerID, metricID: point.metricID, metricLabel: label,
-        recordedAt: point.recordedAt, value: point.value, scale: point.scale,
-        unit: point.unit, accountScope: point.accountScope)
+      return point.plotted(value: point.value, label: label)
     }.sorted { $0.recordedAt < $1.recordedAt }
     self.duration = duration
     self.currentAccountScope = currentAccountScope
@@ -92,6 +110,12 @@ struct UsageTrendQuery {
       ] + individualWindows
   }
 
+  private static func matchesMode(_ point: UsageHistoryPoint, mode: CodexTrendMode) -> Bool {
+    let isCreditBalance = point.metricID == UsageHistoryStore.codexCreditBalanceMetricID
+    guard mode.isCredit == isCreditBalance else { return false }
+    return mode != .used || point.scale == .percent
+  }
+
   static func windowID(_ point: UsageHistoryPoint) -> String {
     [point.providerID.rawValue, point.metricID, point.scale.rawValue, point.unit ?? ""].joined(
       separator: "|")
@@ -109,7 +133,7 @@ struct UsageTrendQuery {
       windowID == UsageTrendWindowOption.all
         ? $0.scale == preferredScale && $0.unit == preferredUnit : Self.windowID($0) == windowID
     }
-    let accounts = Dictionary(
+    var accounts = Dictionary(
       grouping: windowPoints, by: { $0.accountScope ?? UsageTrendAccountOption.legacy }
     )
     .compactMap { id, points -> UsageTrendAccountOption? in
@@ -120,10 +144,22 @@ struct UsageTrendQuery {
       }
       return $0.id < $1.id
     }
-    let accountID =
-      selectedAccountID == UsageTrendAccountOption.all
-        || accounts.contains { $0.id == selectedAccountID }
-      ? selectedAccountID : UsageTrendAccountOption.all
+    if codexMode.isCredit, let currentAccountScope,
+      !accounts.contains(where: { $0.id == currentAccountScope })
+    {
+      accounts.insert(
+        UsageTrendAccountOption(id: currentAccountScope, lastRecordedAt: .distantPast), at: 0)
+    }
+    let accountID: String
+    if accounts.contains(where: { $0.id == selectedAccountID }) {
+      accountID = selectedAccountID
+    } else if codexMode.isCredit {
+      accountID = currentAccountScope
+        ?? accounts.max { $0.lastRecordedAt < $1.lastRecordedAt }?.id
+        ?? UsageTrendAccountOption.all
+    } else {
+      accountID = UsageTrendAccountOption.all
+    }
     let cutoff = now.addingTimeInterval(-duration)
     // Missing account metadata is retained and explicitly labeled, not rewritten
     // as belonging to the currently logged-in account.
@@ -132,14 +168,73 @@ struct UsageTrendQuery {
         && (accountID == UsageTrendAccountOption.all
           || ($0.accountScope ?? UsageTrendAccountOption.legacy) == accountID)
     }
+    let chartPoints: [UsageHistoryPoint]
+    switch codexMode {
+    case .remaining, .creditRemaining:
+      chartPoints = visible
+    case .used:
+      chartPoints = visible.map { $0.plotted(value: 100 - $0.value) }
+    case .creditConsumption:
+      chartPoints = Self.creditConsumption(visible)
+    }
     return UsageTrendProjection(
       windows: windows, accounts: accounts,
       selectedWindowID: windowID, selectedAccountID: accountID,
-      chartData: UsageTrendChartData(points: visible),
-      includesLegacy: visible.contains { $0.accountScope == nil })
+      chartData: UsageTrendChartData(points: chartPoints),
+      includesLegacy: visible.contains { $0.accountScope == nil },
+      forecasts: forecasts(for: visible, accountID: accountID))
+  }
+
+  private func forecasts(for points: [UsageHistoryPoint], accountID: String) -> [UsageTrendForecast] {
+    guard !points.isEmpty else { return [] }
+    // For Codex's overview, estimate each window for the current or selected account.
+    // Preserve the existing single-series behavior for other providers.
+    let accountPoints: [UsageHistoryPoint]
+    if points.first?.providerID == .codex, accountID == UsageTrendAccountOption.all {
+      let scope = currentAccountScope ?? points.last?.accountScope
+      accountPoints = points.filter { $0.accountScope == scope }
+    } else {
+      accountPoints = points
+    }
+    let windows = Dictionary(grouping: accountPoints, by: Self.windowID)
+    if points.first?.providerID != .codex, windows.count > 1 { return [] }
+    return windows.values.compactMap { samples in
+      guard let latest = samples.last,
+        samples.allSatisfy({ $0.accountScope == latest.accountScope }),
+        now.timeIntervalSince(latest.recordedAt) <= UsageHistoryInsights.maximumContinuousGap
+      else { return nil }
+      let date = UsageHistoryInsights.estimatedExhaustion(samples, now: now)
+      guard date != nil || (latest.providerID == .codex && latest.value <= 0) else { return nil }
+      return UsageTrendForecast(point: latest, estimatedAt: date)
+    }.sorted { $0.point.metricLabel < $1.point.metricLabel }
+  }
+
+  private static func creditConsumption(_ points: [UsageHistoryPoint]) -> [UsageHistoryPoint] {
+    let segments = UsageHistoryInsights.segments(points).filter { $0.count >= 2 }
+      .sorted { $0[0].recordedAt < $1[0].recordedAt }
+    let label = L10n.text("trends.codex.creditsEstimated", "Credit 累计消耗估算")
+    var consumed = 0.0
+    var chart: [UsageHistoryPoint] = []
+    for segment in segments {
+      chart.append(segment[0].plotted(value: consumed, label: label))
+      for (earlier, later) in zip(segment, segment.dropFirst()) {
+        consumed += max(0, earlier.value - later.value)
+        chart.append(later.plotted(value: consumed, label: label))
+      }
+    }
+    return chart
   }
 
   func chartData(selectedID: String = "") -> UsageTrendChartData {
     projection(selectedWindowID: selectedID).chartData
+  }
+}
+
+private extension UsageHistoryPoint {
+  func plotted(value: Double, label: String? = nil) -> Self {
+    Self(
+      providerID: providerID, metricID: metricID, metricLabel: label ?? metricLabel,
+      recordedAt: recordedAt, value: value, scale: scale, unit: unit,
+      accountScope: accountScope, codexPlan: codexPlan)
   }
 }

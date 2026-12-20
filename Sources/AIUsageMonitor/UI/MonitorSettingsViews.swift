@@ -111,6 +111,30 @@ struct MonitorNotificationSettingsView: View {
 
   var body: some View {
     Form {
+      Section(L10n.text("exhaustion.settings.title", "Codex 周期额度用尽")) {
+        Picker(
+          L10n.text("exhaustion.settings.action", "剩余 0% 时"),
+          selection: Binding(
+            get: { model.preferences.codexExhaustionMode },
+            set: { mode in model.updatePreferences { $0.codexExhaustionMode = mode } }
+          )
+        ) {
+          ForEach(CodexExhaustionMode.allCases, id: \.self) { mode in
+            Text(mode.title).tag(mode)
+          }
+        }
+        if model.preferences.codexExhaustionMode != .off {
+          Text(L10n.text("exhaustion.settings.timing", "AI Usage 检测到 Default 周期额度用尽时弹窗。正在处理的请求可能已经使用积分。"))
+            .font(.caption).foregroundStyle(.secondary)
+        }
+        if model.preferences.codexExhaustionMode == .interrupt {
+          Text(L10n.text("exhaustion.settings.target", "请使用与监控相同的 Codex 账号，并允许 AI Usage 使用辅助功能。检测到 0% 时，仅尝试停止前台 Codex 对话中的当前任务。"))
+            .font(.caption).foregroundStyle(.secondary)
+          Button(L10n.text("exhaustion.settings.access", "设置辅助功能权限…")) {
+            CodexDesktopStop.requestAccessibilityAccess()
+          }
+        }
+      }
       Section {
         Toggle(
           L10n.text("monitor.enableNotifications", "启用系统通知"),

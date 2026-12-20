@@ -86,7 +86,12 @@ final class UsageTrendRegressionTests: XCTestCase {
           id: $0.metricID, label: $0.metricLabel, value: .availablePercent($0.value),
           resetsAt: nil, resetDescription: nil)
       }, updatedAt: .now, message: nil, accountScope: scope)
-    let model = AppModel(previewStates: [state], previewHistory: history)
+    let lastBalanceSample = Date().addingTimeInterval(-10)
+    let creditHistory = (0..<4).map {
+      credit(Double(180 - $0 * 20), at: lastBalanceSample.addingTimeInterval(Double($0 - 3) * 1200),
+        scope: scope ?? "preview")
+    }
+    let model = AppModel(previewStates: [state], previewHistory: history + creditHistory)
     var projection = UsageTrendProjection.empty
     _ = NSApplication.shared
     let window = NSWindow(
@@ -102,7 +107,11 @@ final class UsageTrendRegressionTests: XCTestCase {
     defer { window.close() }
     try await Task.sleep(nanoseconds: 150_000_000)
     host.layoutSubtreeIfNeeded()
-    let control = try XCTUnwrap(segmentControls(in: host).first { $0.segmentCount == 3 })
+    let controls = segmentControls(in: host)
+    let dayLabel = L10n.text("trends.range.24h", "24 小时")
+    let control = try XCTUnwrap(controls.first {
+      $0.segmentCount == 3 && $0.label(forSegment: 0) == dayLabel
+    })
     let durations: [TimeInterval] = [86_400, 7 * 86_400, 30 * 86_400]
     var worst: TimeInterval = 0
     for index in [0, 1, 2, 0, 1, 2] {
@@ -137,6 +146,101 @@ final class UsageTrendRegressionTests: XCTestCase {
       let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
       try png.write(to: URL(fileURLWithPath: path).appendingPathComponent("repaired-trend-30d.png"))
     }
+    let remaining = projection.chartData.windowLatestPoints
+    let remainingLabel = L10n.text("trends.codex.remaining", "剩余额度")
+    let mode = try XCTUnwrap(controls.first {
+      $0.segmentCount == 3 && $0.label(forSegment: 0) == remainingLabel
+    })
+    XCTAssertEqual(mode.label(forSegment: 2), "Credit")
+    mode.selectedSegment = 1
+    XCTAssertTrue(mode.sendAction(mode.action, to: mode.target))
+    try await Task.sleep(nanoseconds: 80_000_000)
+    XCTAssertEqual(
+      projection.chartData.windowLatestPoints.map(\.value), remaining.map { 100 - $0.value })
+
+    mode.selectedSegment = 2
+    XCTAssertTrue(mode.sendAction(mode.action, to: mode.target))
+    try await Task.sleep(nanoseconds: 80_000_000)
+    XCTAssertEqual(projection.chartData.points.map(\.value), [0, 20, 40, 60])
+    XCTAssertEqual(projection.forecasts.first?.estimatedAt, lastBalanceSample.addingTimeInterval(7200))
+
+    XCTAssertEqual(control.selectedSegment, 2)
+    XCTAssertEqual(projection.chartData.segments.count, 1)
+  }
+
+  func testUsedChartConvertsHistoryAndEstimatesEachWindowFromTheOriginalRemainingQuota() {
+    let times = [now.addingTimeInterval(-3600), now.addingTimeInterval(-2400),
+      now.addingTimeInterval(-1200), now]
+    let history = times.enumerated().flatMap { index, time in
+      [
+        hoverPoint("5 hours", 70 - Double(index) * 10, at: time, scope: "current"),
+        hoverPoint("Weekly", 90 - Double(index) * 5, at: time, scope: "current"),
+      ]
+    } + [hoverPoint("5 hours", 0, at: now, scope: "other"), credit(100, at: now)]
+    let query = UsageTrendQuery(
+      history: history, providerID: .codex, duration: 86_400, currentAccountScope: "current",
+      now: now, codexMode: .used)
+    let result = query.projection(selectedAccountID: "current")
+    XCTAssertEqual(result.chartData.points.filter { $0.metricID == "5 hours" }.map(\.value),
+      [30, 40, 50, 60])
+    let forecasts = query.projection().forecasts
+    XCTAssertEqual(forecasts.map(\.point.accountScope), ["current", "current"])
+    XCTAssertEqual(forecasts.map(\.estimatedAt),
+      [now.addingTimeInterval(4800), now.addingTimeInterval(18_000)])
+    XCTAssertEqual(result.windows.map(\.scale), [.percent, .percent, .percent])
+  }
+
+  func testCreditTrendStartsAtFirstSampleAndDoesNotCountTopUpsOrGapsAsSpend() {
+    let history = [
+      credit(150, at: now.addingTimeInterval(-8_400)),
+      credit(140, at: now.addingTimeInterval(-7_800)),
+      credit(100, at: now.addingTimeInterval(-1_800)),
+      credit(130, at: now.addingTimeInterval(-1_200)),
+      credit(123, at: now),
+      credit(22_000, at: now.addingTimeInterval(-1800), scope: "other"),
+      credit(5, at: now, scope: "other"),
+    ]
+    let query = UsageTrendQuery(
+      history: history, providerID: .codex, duration: 86_400, currentAccountScope: "current",
+      now: now, codexMode: .creditConsumption)
+    let projection = query.projection()
+    XCTAssertEqual(projection.selectedAccountID, "current")
+    XCTAssertEqual(projection.chartData.points.map(\.value), [0, 10, 10, 10, 17])
+    XCTAssertEqual(projection.chartData.segments.count, 2)
+    XCTAssertTrue(projection.forecasts.isEmpty)
+    XCTAssertEqual(query.projection(selectedAccountID: "other").chartData.points.map(\.value), [0, 21_995])
+    let daily = UsageTrendQuery(
+      history: history, providerID: .codex, duration: 1900, currentAccountScope: "current",
+      now: now, codexMode: .creditConsumption)
+    XCTAssertEqual(daily.chartData().points.map(\.value), [0, 0, 7])
+  }
+
+  func testCreditExhaustionUsesTheRecentBalanceAndNeedsMultipleSamples() {
+    let balances = (0..<4).map {
+      credit(Double(180 - $0 * 20), at: now.addingTimeInterval(Double($0 - 3) * 1200))
+    }
+    func query(
+      _ points: [UsageHistoryPoint], mode: CodexTrendMode = .creditConsumption
+    ) -> UsageTrendProjection {
+      UsageTrendQuery(
+        history: points, providerID: .codex, duration: 86_400, currentAccountScope: "current",
+        now: now, codexMode: mode).projection()
+    }
+    XCTAssertTrue(query([balances[0]]).chartData.points.isEmpty)
+    XCTAssertEqual(query([balances[0]], mode: .creditRemaining).chartData.points.map(\.value), [180])
+    XCTAssertTrue(query(Array(balances.suffix(3))).forecasts.isEmpty)
+    XCTAssertEqual(query(balances).forecasts.first?.estimatedAt, now.addingTimeInterval(7200))
+    let remaining = query(balances + [hoverPoint("Weekly", 85, at: now), credit(999, at: now, scope: "other")],
+      mode: .creditRemaining)
+    XCTAssertEqual(remaining.chartData.points.map(\.value), balances.map(\.value))
+    XCTAssertEqual(remaining.forecasts, query(balances).forecasts)
+  }
+
+  private func credit(_ balance: Double, at time: Date, scope: String = "current") -> UsageHistoryPoint {
+    UsageHistoryPoint(
+      providerID: .codex, metricID: UsageHistoryStore.codexCreditBalanceMetricID,
+      metricLabel: "Credit 余额", recordedAt: time, value: balance, scale: .quantity, unit: "credits",
+      accountScope: scope)
   }
 
   @MainActor

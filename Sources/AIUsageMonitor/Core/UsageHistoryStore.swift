@@ -49,6 +49,7 @@ struct UsageHistoryPoint: Identifiable, Codable, Sendable, Equatable {
 }
 
 enum UsageHistoryStore {
+  static let codexCreditBalanceMetricID = "codex.creditBalance"
   static let retentionInterval: TimeInterval = 30 * 24 * 60 * 60
   static let unchangedSampleInterval: TimeInterval = 15 * 60
   static let replacementInterval: TimeInterval = 60
@@ -106,25 +107,23 @@ enum UsageHistoryStore {
     guard state.status == .connected else { return result }
 
     let timestamp = state.updatedAt ?? now
-    for metric in state.displayMetrics {
-      guard
-        let point = historyPoint(
-          providerID: state.id,
-          metric: metric,
-          recordedAt: timestamp,
-          accountScope: state.accountScope,
-          codexPlan: state.codexPlan
-        )
-      else {
-        continue
-      }
+    var samples = state.displayMetrics.compactMap { metric in
+      historyPoint(
+        providerID: state.id, metric: metric, recordedAt: timestamp,
+        accountScope: state.accountScope, codexPlan: state.codexPlan)
+    }
+    if let credit = codexCreditSample(state, at: timestamp) { samples.append(credit) }
 
+    for point in samples {
       if !planChanged, let lastIndex = result.lastIndex(where: { $0.seriesID == point.seriesID }),
         result[lastIndex].codexPlan == point.codexPlan
       {
         let previous = result[lastIndex]
         let elapsed = point.recordedAt.timeIntervalSince(previous.recordedAt)
-        if elapsed >= 0, elapsed < replacementInterval {
+        let isCreditBalance = point.metricID == codexCreditBalanceMetricID
+        if isCreditBalance, elapsed < 0 { continue }
+        // Keep a Credit decrease even if a recharge follows within the same minute.
+        if elapsed == 0 || (!isCreditBalance && elapsed > 0 && elapsed < replacementInterval) {
           if previous.value != point.value {
             result[lastIndex] = point
           }
@@ -145,6 +144,22 @@ enum UsageHistoryStore {
       result = Array(result.suffix(maximumPointCount))
     }
     return result
+  }
+
+  private static func codexCreditSample(_ state: ProviderUsageState, at date: Date)
+    -> UsageHistoryPoint?
+  {
+    // Sparse notifications may carry forward a previously sampled balance.
+    guard state.id == .codex, state.codexUsageSnapshotSource == .full,
+      let accountScope = state.accountScope, case .balance(let amount) = state.codexCredits?.amount
+    else { return nil }
+    let value = NSDecimalNumber(decimal: amount).doubleValue
+    guard value.isFinite else { return nil }
+    return UsageHistoryPoint(
+      providerID: .codex, metricID: codexCreditBalanceMetricID,
+      metricLabel: L10n.text("codexCredits.title", "Credit 余额"),
+      recordedAt: date, value: value, scale: .quantity, unit: "credits",
+      accountScope: accountScope, codexPlan: state.codexPlan)
   }
 
   static func pruned(

@@ -67,6 +67,54 @@ final class CodexAuthenticationRecoveryTests: XCTestCase {
     }
   }
 
+  func testExhaustionFlowProbesRollingZeroWithOneAuthoritativeFullRead() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let executable = directory.appendingPathComponent("codex-fixture")
+    try Self.exhaustionServer.write(to: executable, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+
+    let provider = CodexUsageProvider(
+      executablePath: executable.path,
+      exhaustionMonitoringEnabled: true
+    )
+    let updates = await provider.updates()
+    let suiteName = "CodexAuthenticationRecoveryTests.\(UUID().uuidString)"
+    let observed = expectation(description: "Full read confirms the rolling zero")
+    let observationTask = Task { () -> (Bool, Bool) in
+      let defaults = UserDefaults(suiteName: suiteName)!
+      let detector = CodexExhaustionDetector(defaults: defaults)
+      var iterator = updates.makeAsyncIterator()
+      var sawRollingZero = false
+      while let state = await iterator.next() {
+        if state.codexUsageSnapshotSource == .rollingNotification,
+          state.metrics.contains(where: { $0.value.value == 0 })
+        {
+          sawRollingZero = true
+        }
+        if detector.observe(state) {
+          observed.fulfill()
+          return (sawRollingZero, true)
+        }
+      }
+      return (sawRollingZero, false)
+    }
+    await provider.start()
+    let defaults = UserDefaults(suiteName: suiteName)!
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    try "emit".write(to: directory.appendingPathComponent("emit"), atomically: true, encoding: .utf8)
+    await fulfillment(of: [observed], timeout: 5)
+    await provider.stop()
+    let (sawRollingZero, sawAuthoritativeZero) = await observationTask.value
+
+    let events = try String(contentsOf: directory.appendingPathComponent("events"))
+      .split(separator: "\n").map(String.init)
+    XCTAssertTrue(sawRollingZero)
+    XCTAssertTrue(sawAuthoritativeZero)
+    XCTAssertEqual(events.filter { $0 == "rateLimitsRead" }.count, 2)
+  }
+
   private func runProvider(scenario: String) async throws -> (
     state: ProviderUsageState, launches: Int, methods: [String]
   ) {
@@ -96,7 +144,7 @@ final class CodexAuthenticationRecoveryTests: XCTestCase {
   // Real provider/client and JSON-RPC pipes; synthetic credentials only, no network.
   private static let server = #"""
     #!/usr/bin/python3
-    import json, pathlib, sys
+    import json, pathlib, sys, time
     root = pathlib.Path(__file__).parent
     scenario = (root / 'scenario').read_text()
     def log(event):
@@ -141,5 +189,57 @@ final class CodexAuthenticationRecoveryTests: XCTestCase {
         else:
             response['result'] = result
         print(json.dumps(response), flush=True)
+    """#
+
+  private static let exhaustionServer = #"""
+    #!/usr/bin/python3
+    import json, pathlib, sys, time
+    root = pathlib.Path(__file__).parent
+    reads = 0
+    def log(event):
+        with (root / 'events').open('a') as f:
+            f.write(event + '\n')
+    log('launch')
+    for line in sys.stdin:
+        request = json.loads(line)
+        if 'id' not in request:
+            continue
+        method = request['method']
+        result = {}
+        error = None
+        if method == 'initialize':
+            result = {}
+        elif method == 'account/read':
+            result = {'account': {'type': 'chatgpt', 'email': 'fixture@example.com',
+                'planType': 'pro'}}
+        elif method == 'account/rateLimits/read':
+            reads += 1
+            log('rateLimitsRead')
+            used = 99 if reads == 1 else 100
+            reset = int(time.time()) + 604800
+            result = {'ordinaryUsageAllowed': False, 'rateLimits': {
+                'limitId': 'codex', 'secondary': {
+                    'usedPercent': used, 'windowDurationMins': 10080,
+                    'resetsAt': reset,
+                }
+            }}
+        else:
+            error = 'Unexpected method'
+        response = {'id': request['id']}
+        if error:
+            response['error'] = {'code': -32000, 'message': error}
+        else:
+            response['result'] = result
+        print(json.dumps(response), flush=True)
+        if method == 'account/rateLimits/read' and reads == 1:
+            while not (root / 'emit').exists():
+                time.sleep(0.01)
+            for _ in range(3):
+                print(json.dumps({'method': 'account/rateLimits/updated', 'params': {
+                    'rateLimits': {'limitId': 'codex', 'secondary': {
+                        'usedPercent': 100, 'windowDurationMins': 10080,
+                        'resetsAt': reset,
+                    }}
+                }}), flush=True)
     """#
 }

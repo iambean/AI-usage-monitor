@@ -60,6 +60,11 @@ enum JSONValue: Codable, Sendable, Equatable {
     return value
   }
 
+  var boolValue: Bool? {
+    guard case .bool(let value) = self else { return nil }
+    return value
+  }
+
   var doubleValue: Double? {
     guard case .number(let value) = self else { return nil }
     return value

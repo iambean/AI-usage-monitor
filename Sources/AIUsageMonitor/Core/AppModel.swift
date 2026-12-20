@@ -28,10 +28,18 @@ final class AppModel: ObservableObject {
   @Published private(set) var historyMessage: String?
   @Published private(set) var resetInProgress = false
   @Published private(set) var resetFeedback: CodexResetFeedback?
+  @Published private(set) var resetArchive = CodexResetArchive()
+  @Published private(set) var refreshingAnnouncements = false
+  @Published private(set) var announcementSyncFailed = false
+  private var lastAnnouncementAttempt: Date?
+  private var announcementTask: Task<Void, Never>?
+  private var lastFullCodexRead: ProviderUsageState?
   private var maintenanceTask: Task<Void, Never>?
   private var checkedResets: [String: Date] = [:]
   private var historyRevision = 0
   private var alertEngine = UsageAlertEngine()
+  private lazy var exhaustionDetector = CodexExhaustionDetector()
+  private lazy var exhaustionPresenter = CodexExhaustionPresenter()
   private var pendingAlerts: Set<String> = []
   private lazy var notificationService: UsageNotificationService = {
     let service = UsageNotificationService()
@@ -68,6 +76,7 @@ final class AppModel: ObservableObject {
     previewStates: [ProviderUsageState]? = nil,
     previewHistory: [UsageHistoryPoint] = [],
     previewEvents: [UsageHistoryEvent] = [],
+    previewArchive: CodexResetArchive = CodexResetArchive(),
     previewLanguage: AppLanguage = .simplifiedChinese
   ) {
     if let previewStates {
@@ -82,10 +91,12 @@ final class AppModel: ObservableObject {
       cursorAccountMode = .teams
       usageHistory = previewHistory
       usageEvents = previewEvents
+      resetArchive = previewArchive
       preferences = MonitorPreferences()
       return
     }
     isPreview = false
+    resetArchive = CodexResetArchive.load()
     appLanguage = AppLanguageStore.load()
     var enabled = ProviderSettingsStore.enabledProviderIDs()
     let primary = ProviderSettingsStore.primaryProviderID(
@@ -101,6 +112,7 @@ final class AppModel: ObservableObject {
     providerStates = enabled.map { id in
       cached.first(where: { $0.id == id }) ?? .loading(id)
     }
+    lastFullCodexRead = cached.first { $0.id == .codex && $0.codexUsageSnapshotSource == .full }
     launchAtLoginEnabled = SMAppService.mainApp.status == .enabled
     detectedExecutablePaths = Self.detectExecutables()
     lowPowerModeEnabled = ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -140,6 +152,7 @@ final class AppModel: ObservableObject {
   }
 
   deinit {
+    announcementTask?.cancel()
     maintenanceTask?.cancel()
     if let powerStateObserver {
       NotificationCenter.default.removeObserver(powerStateObserver)
@@ -237,6 +250,7 @@ final class AppModel: ObservableObject {
     UsageCacheStore.save(providerStates)
     SettingsWindowController.shared.updateLocalization()
     UsageTrendWindowController.shared.updateLocalization()
+    CodexResetWindow.shared.updateLocalization()
 
     guard hasStarted else { return }
     for id in enabledProviderIDs {
@@ -250,6 +264,8 @@ final class AppModel: ObservableObject {
     for id in enabledProviderIDs {
       connect(id)
     }
+    reconcileAnnouncements()
+    refreshResetAnnouncements()
     checkForUpdates(manual: false)
     if preferences.notificationsEnabled { _ = notificationService }
     maintenanceTask = Task { [weak self] in
@@ -308,6 +324,7 @@ final class AppModel: ObservableObject {
         }
       }
       enabledProviderIDs.append(id)
+      if id == .codex { refreshResetAnnouncements() }
       orderEnabledProviders()
       providerStates.append(.loading(id))
       orderStates()
@@ -319,6 +336,10 @@ final class AppModel: ObservableObject {
     } else {
       guard enabledProviderIDs.count > 1 else { return }
       enabledProviderIDs.removeAll(where: { $0 == id })
+      if id == .codex {
+        lastFullCodexRead = nil
+        announcementTask?.cancel()
+      }
       if primaryProviderID == id {
         primaryProviderID = enabledProviderIDs.first ?? .codex
         ProviderSettingsStore.setPrimaryProviderID(primaryProviderID)
@@ -519,6 +540,8 @@ final class AppModel: ObservableObject {
     guard !isShuttingDown else { return }
     isShuttingDown = true
     hasStarted = false
+    exhaustionPresenter.dismiss()
+    announcementTask?.cancel()
     maintenanceTask?.cancel()
     maintenanceTask = nil
 
@@ -611,6 +634,7 @@ final class AppModel: ObservableObject {
   }
 
   private func detach(_ id: ProviderID) -> (any UsageProvider)? {
+    if id == .codex { exhaustionPresenter.dismiss() }
     startTasks[id]?.cancel()
     updateTasks[id]?.cancel()
     startTasks[id] = nil
@@ -670,6 +694,13 @@ final class AppModel: ObservableObject {
     }
     if old.appearance != preferences.appearance { applyAppearance() }
     if old.reduceInLowPower != preferences.reduceInLowPower { applyRefreshRoles() }
+    if old.codexExhaustionMode != preferences.codexExhaustionMode {
+      exhaustionPresenter.dismiss()
+      if let provider = providers[.codex] as? CodexUsageProvider {
+        let enabled = preferences.codexExhaustionMode != .off
+        Task { await provider.setExhaustionMonitoringEnabled(enabled) }
+      }
+    }
     if old.retentionDays != preferences.retentionDays {
       pruneHistory()
       persistHistory()
@@ -825,8 +856,40 @@ final class AppModel: ObservableObject {
     }
   }
 
+  func refreshResetAnnouncements(manual: Bool = false) {
+    guard hasStarted, !isPreview, !refreshingAnnouncements, isProviderEnabled(.codex) else { return }
+    let now = Date()
+    if !manual, let last = lastAnnouncementAttempt ?? resetArchive.lastSync,
+      (0..<900).contains(now.timeIntervalSince(last)) { return }
+    lastAnnouncementAttempt = now
+    refreshingAnnouncements = true
+    let archive = resetArchive
+    announcementTask = Task { [weak self] in
+      defer { self?.refreshingAnnouncements = false }
+      do {
+        let updated = try await archive.refreshed()
+        guard !Task.isCancelled else { return }
+        self?.resetArchive = updated
+        self?.announcementSyncFailed = false
+        self?.reconcileAnnouncements()
+      } catch {
+        if !Task.isCancelled { self?.announcementSyncFailed = true }
+      }
+    }
+  }
+
+  private func reconcileAnnouncements() {
+    var updated = usageEvents
+    CodexResetRecognition.reconcile(events: &updated, posts: resetArchive.posts)
+    if updated != usageEvents {
+      usageEvents = updated
+      persistHistory()
+    }
+  }
+
   private func maintainUsage() {
     guard hasStarted else { return }
+    refreshResetAnnouncements()
     let now = Date()
     for state in providerStates {
       evaluateAlerts(state)
@@ -858,7 +921,8 @@ final class AppModel: ObservableObject {
       guard let path = detectedExecutablePaths[.codex] else {
         throw ConfigurationError.executableNotFound("Codex CLI")
       }
-      return CodexUsageProvider(executablePath: path)
+      return CodexUsageProvider(
+        executablePath: path, exhaustionMonitoringEnabled: preferences.codexExhaustionMode != .off)
     case .claude:
       guard detectedExecutablePaths[.claude] != nil else {
         throw ConfigurationError.executableNotFound("Claude Code")
@@ -916,12 +980,23 @@ final class AppModel: ObservableObject {
   private func accept(_ state: ProviderUsageState) {
     guard enabledProviderIDs.contains(state.id) else { return }
     let previous = self.state(for: state.id)
-    let previousEventCount = usageEvents.count
+    let previousEvents = usageEvents
     // Keep the result visible across refreshes, but never carry it to another account.
     if state.id == .codex, previous?.accountScope != state.accountScope {
       resetFeedback = nil
+      exhaustionPresenter.dismiss()
     }
-    if !(state.id == .codex && resetInProgress) {
+    if state.id == .codex {
+      if state.status == .connected, state.codexUsageSnapshotSource == .full {
+        var updated = usageEvents
+        if !resetInProgress {
+          CodexResetRecognition.record(previous: lastFullCodexRead, current: state,
+            events: &updated, posts: resetArchive.posts)
+        }
+        lastFullCodexRead = state
+        if updated != usageEvents { usageEvents = updated }
+      }
+    } else {
       usageEvents.append(
         contentsOf: UsageHistoryInsights.events(previous: previous, current: state))
     }
@@ -937,13 +1012,14 @@ final class AppModel: ObservableObject {
       if let planChange { usageEvents.append(planChange) }
       let updatedHistory = UsageHistoryStore.record(
         state, in: usageHistory, retentionDays: preferences.retentionDays, planChanged: planChange != nil)
-      if updatedHistory != usageHistory || usageEvents.count != previousEventCount {
+      if updatedHistory != usageHistory || usageEvents != previousEvents {
         usageHistory = updatedHistory
         pruneHistory()
         persistHistory()
       }
     }
     evaluateAlerts(state)
+    if state.id == .codex { checkCodexExhaustion(state) }
     DiagnosticLog.record(
       "provider_state",
       providerID: state.id,
@@ -952,6 +1028,46 @@ final class AppModel: ObservableObject {
         "status": state.status.rawValue,
       ]
     )
+  }
+
+  private func checkCodexExhaustion(_ state: ProviderUsageState) {
+    let mode = preferences.codexExhaustionMode
+    guard !isPreview, hasStarted, mode != .off else { return }
+    if state.status == .stale { return }
+    guard state.status == .connected else {
+      exhaustionPresenter.dismiss()
+      return
+    }
+    guard state.codexUsageSnapshotSource == .full else { return }
+    let showAlert = exhaustionDetector.observe(state)
+    guard let weekly = state.metrics.first(where: CodexExhaustionDetector.isDefaultWeekly),
+      weekly.value.kind == .availablePercent, weekly.value.value == 0,
+      weekly.resetsAt.map({ $0 > Date() }) ?? true, state.codexOrdinaryUsageAllowed != true
+    else {
+      exhaustionPresenter.dismiss()
+      return
+    }
+    guard showAlert else { return }
+
+    // Capture the current Codex control before the alert takes window focus.
+    let stop = CodexDesktopStop.prepare()
+    let status = mode.initialStopResult(using: stop)
+    exhaustionPresenter.show(
+      credits: state.codexCredits, initialStatus: status,
+      onStop: { [weak self] in
+        guard let self, preferences.codexExhaustionMode != .off,
+          let current = self.state(for: .codex), current.status == .connected,
+          current.accountScope == state.accountScope, current.codexOrdinaryUsageAllowed != true,
+          let metric = current.metrics.first(where: { $0.id == weekly.id }),
+          metric.value.value == 0, metric.resetsAt == weekly.resetsAt,
+          metric.resetsAt.map({ $0 > Date() }) ?? true
+        else { return .noTarget }
+        return stop()
+      },
+      onContinue: {
+        NSRunningApplication.runningApplications(withBundleIdentifier: "com.openai.codex").first?
+          .activate(options: [])
+      })
   }
 
   private func orderEnabledProviders() {

@@ -2,6 +2,14 @@ import Foundation
 
 enum CodexUsageParser {
   static func parse(result: JSONValue, now: Date = Date()) throws -> ProviderUsageState {
+    try parse(result: result, now: now, source: .full)
+  }
+
+  private static func parse(
+    result: JSONValue,
+    now: Date,
+    source: CodexUsageSnapshotSource
+  ) throws -> ProviderUsageState {
     guard let root = result.objectValue else {
       throw CodexClientError.rpc(
         L10n.text(
@@ -41,6 +49,8 @@ enum CodexUsageParser {
       updatedAt: now,
       message: nil,
       codexCredits: credits,
+      codexUsageSnapshotSource: source,
+      codexOrdinaryUsageAllowed: root["ordinaryUsageAllowed"]?.boolValue,
       resetCredits: parseResetCredits(root["rateLimitResetCredits"], now: now)
     )
   }
@@ -50,10 +60,11 @@ enum CodexUsageParser {
     merging current: ProviderUsageState?,
     now: Date = Date()
   ) -> ProviderUsageState? {
-    let update = try? parse(result: params, now: now)
+    let update = try? parse(result: params, now: now, source: .rollingNotification)
     guard let update else {
       guard params["rateLimitResetCredits"] != nil, var current else { return nil }
       current.resetCredits = parseResetCredits(params["rateLimitResetCredits"], now: now)
+      current.codexUsageSnapshotSource = .rollingNotification
       return current
     }
     guard var current else { return update }
@@ -62,6 +73,10 @@ enum CodexUsageParser {
     if let credits = update.codexCredits {
       current.codexCredits = credits
     }
+    if let ordinaryUsageAllowed = update.codexOrdinaryUsageAllowed {
+      current.codexOrdinaryUsageAllowed = ordinaryUsageAllowed
+    }
+    current.codexUsageSnapshotSource = .rollingNotification
     if params["rateLimitResetCredits"] != nil {
       current.resetCredits = update.resetCredits
     }
@@ -163,8 +178,7 @@ enum CodexUsageParser {
         label = baseLabel
       }
 
-      let available = Int((100 - usedPercent).rounded())
-        .clamped(to: 0...100)
+      let available = (100 - usedPercent).clamped(to: 0...100)
       let resetsAt = window["resetsAt"]?.doubleValue.map {
         Date(timeIntervalSince1970: $0)
       }

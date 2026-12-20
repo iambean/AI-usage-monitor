@@ -6,6 +6,23 @@
 "common.settings" = "Settings";
 "common.trends" = "Trends";
 
+"exhaustion.dialog.title" = "Codex allowance exhausted";
+"exhaustion.dialog.windowTitle" = "Codex usage alert";
+"exhaustion.dialog.scope" = "Default · Cycle allowance";
+"exhaustion.dialog.body" = "The current allowance is at 0%. Continuing the task may use credits.";
+"exhaustion.dialog.creditBalance" = "Current Credit balance";
+"exhaustion.dialog.stopNotRequested" = "The task may continue in the background. You can request a stop.";
+"exhaustion.dialog.stopRequested" = "Stop requested. Check the chat in Codex. To resume, send a follow-up there.";
+"exhaustion.dialog.stopPermissionRequired" = "macOS Accessibility permission is required to request a task stop.";
+"exhaustion.dialog.stopNoTarget" = "Could not identify a Stop button in the foreground Codex chat. Check the chat and stop it manually if needed.";
+"exhaustion.dialog.stopFailed" = "The task may still be running. Stop it manually in the original Codex chat.";
+"exhaustion.dialog.requestAccessibility" = "Request Accessibility permission";
+"exhaustion.dialog.continue" = "Return to Codex";
+"exhaustion.dialog.useCredits" = "Use credits in Codex";
+"exhaustion.dialog.requestStop" = "Request task stop";
+"exhaustion.dialog.openUsage" = "View usage or add credits";
+"exhaustion.dialog.dismiss" = "Close";
+
 "diagnostics.export" = "Export Diagnostics";
 "diagnostics.exported" = "Diagnostics exported to %@";
 "diagnostics.exportFailed" = "Could not create the diagnostics package";
@@ -113,6 +130,18 @@
 "trends.recordingNote" = "Stored only on this Mac; successful refreshes are kept for up to 30 days";
 "trends.title" = "Usage Trends";
 "trends.value" = "Usage";
+"trends.codex.view" = "Show";
+"trends.codex.remaining" = "Remaining";
+"trends.codex.used" = "Used";
+"trends.codex.showCreditBalance" = "Show balance";
+"trends.codex.creditBalanceMode" = "Remaining balance";
+"trends.codex.creditConsumptionMode" = "Cumulative use";
+"trends.codex.creditsEstimated" = "Estimated credit use";
+"trends.codex.creditsEmpty" = "Two consecutive balance samples for the same account are needed to estimate credit use.";
+"trends.codex.creditMethod" = "Adds up balance decreases between consecutive samples. Expiration, top-ups, and balance adjustments may affect the estimate.";
+"trends.codex.creditsExhausted" = "The latest refresh showed no credits remaining.";
+"trends.codex.creditForecast" = "Based on recent balance changes, credits may run out at %@.";
+"trends.codex.quotaExhausted" = "The latest refresh showed this allowance was used up.";
 
 "recovery.apiProvider" = "Check the credentials and subscription, then reconfigure or refresh.";
 "recovery.claude" = "Run Claude Code once, then return to the app and refresh.";
@@ -278,6 +307,14 @@
 "usage.apiBalance" = "Available API balance";
 "usage.balanceCurrencyUnknown" = "Balance · currency unspecified";
 "codexCredits.title" = "Credit balance";
+"exhaustion.mode.off" = "Off";
+"exhaustion.mode.remind" = "Show alert and keep running";
+"exhaustion.mode.interrupt" = "Interrupt the current task and alert";
+"exhaustion.settings.title" = "Codex weekly allowance";
+"exhaustion.settings.action" = "At 0% remaining";
+"exhaustion.settings.timing" = "AI Usage shows an alert when it detects that the Default weekly allowance is exhausted. A request already in progress may have used credits.";
+"exhaustion.settings.target" = "Use the same account in Codex and the monitor. With Accessibility access, AI Usage can request a stop in the foreground Codex chat when it detects 0%.";
+"exhaustion.settings.access" = "Set up Accessibility access…";
 "codexCredits.expiry" = "Expires";
 "codexCredits.grantAmount" = "Grant of %@ credits";
 "codexCredits.grantExpiresOn" = "Expires %@";
@@ -301,3 +338,30 @@
 "monitor.eventManualFiveHours" = "Manual reset · 5-hour quota %d%% → %d%%";
 "trends.showRecentEvents" = "Show latest 4";
 "trends.showAllEvents" = "Show all %d events";
+
+/* Codex reset announcements */
+"monitor.resetRecovery" = "Quota restored";
+"monitor.openAIEarlyReset" = "OpenAI early reset";
+"monitor.weeklyChange" = "Weekly allowance %d%% → %d%%";
+"monitor.fiveHourChange" = "5-hour allowance %d%% → %d%%";
+"resets.news" = "Reset news";
+"resets.original" = "Post ↗";
+"resets.reason" = "Matched the quota and deadline changes on this Mac with a completion post from Tibo.";
+"resets.upcoming" = "Preview";
+"resets.completed" = "Reset";
+"resets.banked" = "Reset credit";
+"resets.disputed" = "Sources disagree";
+"resets.heading" = "Codex reset news";
+"resets.done" = "Done";
+"resets.all" = "All";
+"resets.search" = "Search posts or dates";
+"resets.loading" = "Syncing posts…";
+"resets.empty" = "No matching posts";
+"resets.count" = "%d posts · Local time";
+"resets.new" = "Show updates";
+"resets.sources" = "Sources";
+"resets.hint" = "Your account may refresh at a different time.";
+"resets.offline" = "Sync failed. Showing local archive.";
+"resets.partial" = "Partial sync · %@";
+"resets.updated" = "Last sync · %@";
+"resets.estimate" = "Estimated time · %@";

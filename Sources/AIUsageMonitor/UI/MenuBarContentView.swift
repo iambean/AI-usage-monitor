@@ -91,6 +91,15 @@ struct MenuBarContentView: View {
           SettingsWindowPresenter.live { SettingsWindowController.shared.show(model: model) }
             .present()
         }
+        if model.isProviderEnabled(.codex) {
+          Button { CodexResetWindow.shared.show(model: model) } label: {
+            Image(systemName: "megaphone").font(.system(size: 11))
+              .padding(6).contentShape(Rectangle())
+          }
+          .buttonStyle(.plain).foregroundStyle(.secondary)
+          .help(L10n.text("resets.news", "重置公告"))
+          .accessibilityLabel(L10n.text("resets.news", "重置公告"))
+        }
         Spacer()
         Button(L10n.text("common.quit", "退出")) { model.quit() }
           .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(.secondary)
