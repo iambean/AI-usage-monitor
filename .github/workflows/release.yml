@@ -100,17 +100,34 @@ jobs:
 
           tag="${{ steps.release.outputs.tag }}"
           version="${{ steps.release.outputs.version }}"
+          dmg="AI-Usage-${version}-arm64-adhoc.dmg"
+          zip="AI-Usage-${version}-arm64-adhoc.zip"
+          checksums="SHA256SUMS.txt"
+          repo_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          download_url="$repo_url/releases/download/$tag"
+
+          # Use the same filenames for the installation links and the uploaded assets.
+          notes=$(sed \
+            -e "s|{{DMG_URL}}|$download_url/$dmg|g" \
+            -e "s|{{ZIP_URL}}|$download_url/$zip|g" \
+            -e "s|{{CHECKSUMS_URL}}|$download_url/$checksums|g" \
+            -e "s|{{REPO_URL}}|$repo_url|g" \
+            .github/release-installation.md)
+          if [[ -z "$notes" || "$notes" == *'{{'* ]]; then
+            echo "::error::Installation notes are empty or contain unresolved placeholders"
+            exit 1
+          fi
 
           gh release create "$tag" \
-            "dist/AI-Usage-${version}-arm64-adhoc.dmg#AI Usage $tag for Apple Silicon (DMG)" \
-            "dist/AI-Usage-${version}-arm64-adhoc.zip#AI Usage $tag for Apple Silicon (ZIP)" \
-            "dist/SHA256SUMS.txt#SHA-256 checksums" \
+            "dist/$dmg#AI Usage $tag for Apple Silicon (DMG)" \
+            "dist/$zip#AI Usage $tag for Apple Silicon (ZIP)" \
+            "dist/$checksums#SHA-256 checksums" \
             --repo "$GITHUB_REPOSITORY" \
             --verify-tag \
             --latest \
             --title "AI Usage $tag" \
             --generate-notes \
-            --notes $'Apple Silicon only. This community build is ad-hoc signed and is not notarized by Apple. If macOS blocks the first launch, right-click AI Usage and choose Open.\n\n仅支持 Apple Silicon。本社区构建使用 ad-hoc 签名，未经 Apple 公证；如果 macOS 阻止首次启动，请右键 AI Usage 并选择“打开”。'
+            --notes "$notes"
 
       - name: Publish Sparkle appcast
         shell: bash
