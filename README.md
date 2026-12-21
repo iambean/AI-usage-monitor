@@ -7,6 +7,8 @@ English | [简体中文](./README.zh-CN.md)
 A lightweight, native macOS menu bar app for viewing the remaining quota,
 usage windows, or account balance of AI coding services.
 
+[Download the latest release](https://github.com/iambean/AI-usage-monitor/releases/latest) · [Install](#installation) · [If macOS blocks the first launch](#if-macos-blocks-the-first-launch)
+
 Codex is enabled and selected as the default provider initially. Additional
 providers can be enabled from Settings, where exactly one default provider is
 used for the menu-bar summary. Provider order and the displayed window can be customized.
@@ -120,16 +122,57 @@ permanent upstream compatibility.
 
 ## Installation
 
-### Download a release
+### Download and install
 
-Download the latest DMG or ZIP from
-[GitHub Releases](https://github.com/iambean/AI-usage-monitor/releases) when
-a release artifact is available.
+Choose Apple menu → **About This Mac** to check for **Apple silicon (M-series)**
+and **macOS 13 or later**. Installing a release requires no Xcode, developer
+account, or additional certificates.
 
-Current community release artifacts use ad-hoc signing and are not notarized by
-Apple, so macOS Gatekeeper may show a warning on first launch. Developer ID
-signing and notarization can be added after the required Apple credentials are
-available.
+1. Open the [latest GitHub release](https://github.com/iambean/AI-usage-monitor/releases/latest)
+   and download the `.dmg` or `.zip` under **Assets**.
+2. Open the DMG, drag **AI Usage.app** into **Applications**, then eject the
+   disk image once copying finishes. For the ZIP, unzip it and move the app
+   into **Applications**.
+3. Open **AI Usage** from **Applications**. Click its icon in the menu bar at
+   the top of your screen to see usage or open **Settings**.
+
+### If macOS blocks the first launch
+
+This community build uses an ad-hoc signature and has no Apple notarization.
+If macOS says it **cannot verify the developer** or **cannot check the app for
+malware**, dismiss the alert and follow these steps.
+
+1. Confirm you downloaded the file from this project's GitHub release. In
+   Terminal, type `shasum -a 256`, press Space, drag the downloaded DMG or ZIP
+   into Terminal, and press Return. Compare the result with the entry for that
+   filename in `SHA256SUMS.txt` from **the same release**.
+2. Only if you trust the source and the checksum matches, choose Apple menu →
+   **System Settings → Privacy & Security** and scroll down to **Security**.
+3. Find the message about **AI Usage**, click **Open Anyway**, authenticate if
+   prompted, then click **Open** in the confirmation dialog.
+
+**Don't see Open Anyway?** The button is usually available for about an hour
+after a blocked launch. Try opening AI Usage from **Applications** again, then
+return to **Privacy & Security**. On a managed Mac, you may need to contact your
+administrator. See [Apple's first-launch guide](https://support.apple.com/guide/mac-help/mh40616/mac).
+
+> [!WARNING]
+> Stop if the checksum differs or macOS reports that the app is damaged, will
+> damage your computer, or contains malware. Keep Gatekeeper enabled and leave
+> the quarantine attribute intact. See [Apple's safety guidance](https://support.apple.com/en-us/102445).
+
+### Connect providers and update
+
+- **Codex** is enabled by default. [Install the Codex CLI and sign in](https://developers.openai.com/codex/cli/)
+  on this Mac. If AI Usage can't find it, click **Detect local tools again** in **Settings**.
+- **MiniMax and DeepSeek** can be enabled in **Settings → Providers**. Enter
+  your own API key for each service. Keys are stored in the local Keychain.
+  macOS may ask for Keychain access again after an update.
+- **Check the connection** in the menu bar panel. Look for a recent refresh
+  time and a quota or balance. Trends appear as samples accumulate.
+- **For future updates**, go to **Settings → Software Update** and click
+  **Check for Updates** or **Check Again**. When a new release is available,
+  click **Install Update** and follow the prompts to install and relaunch.
 
 ### Build from source
 
