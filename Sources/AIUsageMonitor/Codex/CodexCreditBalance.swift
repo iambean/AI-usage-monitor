@@ -11,6 +11,13 @@ struct CodexCreditBalance: Codable, Equatable, Sendable {
   let amount: Amount
   let expiresAt: Date?
 
+  var formattedBalance: String? {
+    guard case .balance(let value) = amount else { return nil }
+    return value.formatted(
+      .number.locale(L10n.locale).precision(.fractionLength(0))
+        .rounded(rule: .toNearestOrAwayFromZero))
+  }
+
   init?(snapshot: JSONValue?) {
     guard let credits = snapshot?.objectValue else { return nil }
     if credits["unlimited"] == .bool(true) {

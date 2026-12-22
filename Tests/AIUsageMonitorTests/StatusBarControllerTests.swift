@@ -28,6 +28,49 @@ final class StatusBarControllerTests: XCTestCase {
     workspaceNotifications = nil
   }
 
+  func testCreditSwitchKeepsNativeStatusButtonAndIconInPlace() async throws {
+    let button = try XCTUnwrap(controller.statusItem.button)
+    let cell = try XCTUnwrap(button.cell)
+    let window = try XCTUnwrap(button.window)
+    for (balance, expected) in [("31644.3", "31,644"), ("1234567.8", "1,234,568")] {
+      var baseline: NSRect?
+      var icon: NSRect?
+      for (remaining, amount, title) in [
+        (100, balance, "100%"), (0, balance, expected), (0, "87", "87"),
+        (0, "0", "0"), (5, "0", "5%"),
+      ] {
+        let state = try CodexUsageParser.parse(result: .object([
+          "rateLimits": .object([
+            "primary": .object([
+              "windowDurationMins": .number(10_080), "usedPercent": .number(100 - Double(remaining)),
+            ]),
+            "credits": .object(["balance": .string(amount)]),
+          ]),
+        ]))
+        controller.renderStatusItem(state, selectedMetricID: nil)
+        if baseline == nil {
+          // AppKit initially parks new status windows one menu-bar height below the bar.
+          try await Task.sleep(nanoseconds: 300_000_000)
+        } else {
+          await settle()
+        }
+        XCTAssertEqual(button.title, " " + title)
+        XCTAssertEqual(button.toolTip?.contains("Credit"), remaining == 0)
+        let frame = window.convertToScreen(button.convert(button.bounds, to: nil))
+        let image = cell.imageRect(forBounds: button.bounds)
+        if baseline == nil {
+          baseline = frame
+          icon = image
+        }
+        XCTAssertEqual(frame, baseline)
+        XCTAssertEqual(image, icon)
+        XCTAssertGreaterThanOrEqual(
+          cell.titleRect(forBounds: button.bounds).width, button.attributedTitle.size().width)
+        XCTAssertFalse(controller.panel.isVisible)
+      }
+    }
+  }
+
   func testStartupAndBackgroundUpdatesNeverOpenPanel() async {
     XCTAssertFalse(controller.panel.isVisible)
     for index in 0..<20 {

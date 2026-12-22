@@ -17,8 +17,9 @@ struct ProviderUsageRow: View {
 
   var body: some View {
     TimelineView(.periodic(from: .now, by: 60)) { context in
+      let summary = MenuBarSummary(for: state, selectedMetricID: selectedMetricID, now: context.date)
       VStack(alignment: .leading, spacing: compact ? 6 : 9) {
-        header
+        header(summary)
         HStack(alignment: .top, spacing: 6) {
           Text(sourceLabel)
             .fixedSize(horizontal: false, vertical: true)
@@ -56,6 +57,7 @@ struct ProviderUsageRow: View {
                 grant: state.codexCreditGrant,
                 now: context.date,
                 isStale: state.status == .stale,
+                isHighlighted: summary.creditText != nil,
                 onOpenBalance: onOpenUsage.map { open in { open(.creditBalance) } }
               )
             }
@@ -92,7 +94,6 @@ struct ProviderUsageRow: View {
       : L10n.text("monitor.apiSource", "API 用量数据")
   }
 
-  private var metric: UsageMetric? { state.selectedMetric(selectedMetricID) }
   private var canShowUsage: Bool { state.status == .connected || state.status == .stale }
   private var hasStatusContent: Bool {
     state.status != .connected || (state.metrics.isEmpty && state.codexCredits == nil)
@@ -101,7 +102,7 @@ struct ProviderUsageRow: View {
     canShowUsage && !state.metrics.isEmpty
       && !(state.metrics.count == 1 && state.metrics.first?.value.kind == .balance)
   }
-  private var header: some View {
+  private func header(_ summary: MenuBarSummary) -> some View {
     HStack(spacing: 7) {
       Link(destination: ProviderUsageDestination.url(for: state.id)) {
         HStack(spacing: 8) {
@@ -110,18 +111,15 @@ struct ProviderUsageRow: View {
         }
       }
       .buttonStyle(.plain)
-      UsageAreaButton(action: usageAction(for: metric)) {
+      UsageAreaButton(action: usageAction(for: summary.metric)) {
         VStack(alignment: .trailing, spacing: 1) {
-          Text(metric?.value.displayText ?? "—")
+          Text(summary.metric?.value.displayText ?? "—")
             .font(.system(size: 18, weight: .semibold, design: .rounded))
             .monospacedDigit()
-          Text(
-            metric.map { UsagePresentation.caption($0, providerID: state.id) }
-              ?? L10n.text("monitor.windowUnavailable", "窗口暂不可用")
-          )
-          .font(.system(size: 9))
-          .foregroundStyle(.secondary)
-          .multilineTextAlignment(.trailing)
+          Text(summary.caption)
+            .font(.system(size: 9))
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.trailing)
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
       }

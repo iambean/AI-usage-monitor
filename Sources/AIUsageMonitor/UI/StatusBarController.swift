@@ -12,6 +12,7 @@ final class StatusBarController: NSObject {
   private var cancellables: Set<AnyCancellable> = []
   private var outsideClickMonitor: Any?
   private var localClickMonitor: Any?
+  private var codexTitleWidth: CGFloat = 0
 
   init(
     model: AppModel,
@@ -183,19 +184,39 @@ final class StatusBarController: NSObject {
   }
 
   private func updateStatusItem() {
+    let state = model.primaryState
+    renderStatusItem(state, selectedMetricID: model.preferences.selectedMetrics[state.id.rawValue])
+  }
+
+  func renderStatusItem(_ state: ProviderUsageState, selectedMetricID: String?) {
     guard let button = statusItem.button else { return }
     button.image = NSImage(
-      systemSymbolName: model.primaryState.symbolName,
-      accessibilityDescription: model.primaryState.name
+      systemSymbolName: state.symbolName,
+      accessibilityDescription: state.name
     )
     button.image?.isTemplate = true
-    let state = model.primaryState
-    let selectedID = model.preferences.selectedMetrics[state.id.rawValue]
-    let metric = state.selectedMetric(selectedID)
-    button.title = " " + (metric?.value.compactDisplayText ?? "—")
-    button.toolTip =
-      metric.map { UsagePresentation.caption($0, providerID: state.id) }
-      ?? L10n.text("monitor.windowUnavailable", "窗口暂不可用")
+    let summary = MenuBarSummary(for: state, selectedMetricID: selectedMetricID)
+    button.toolTip = summary.toolTip
+    let title = " " + summary.text
+    guard state.id == .codex else {
+      codexTitleWidth = 0
+      button.title = title
+      return
+    }
+
+    // AppKit centers the icon and title together, even on a fixed-length item.
+    // Pad the space between them so the icon and the right edge both stay put.
+    let font = NSFont.monospacedDigitSystemFont(
+      ofSize: button.font?.pointSize ?? NSFont.systemFontSize, weight: .medium)
+    let attributes: [NSAttributedString.Key: Any] = [.font: font]
+    let value = NSMutableAttributedString(string: title, attributes: attributes)
+    let balance = state.codexCredits?.formattedBalance ?? ""
+    let reserve = (" 88,888" as NSString).size(withAttributes: attributes).width
+    let balanceWidth = (" " + balance as NSString).size(withAttributes: attributes).width
+    let width = value.size().width
+    codexTitleWidth = ceil(max(codexTitleWidth, reserve, balanceWidth, width))
+    value.addAttribute(.kern, value: codexTitleWidth - width, range: NSRange(location: 0, length: 1))
+    button.attributedTitle = value
   }
 
   private func showPanel() {

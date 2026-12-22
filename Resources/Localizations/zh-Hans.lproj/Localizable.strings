@@ -307,6 +307,8 @@
 "usage.apiBalance" = "API 可用余额";
 "usage.balanceCurrencyUnknown" = "余额 · 币种未提供";
 "codexCredits.title" = "Credit 余额";
+"codexCredits.weeklyExhausted" = "周额度已用完";
+"codexCredits.fiveHourExhausted" = "5 小时额度已用完";
 "exhaustion.mode.off" = "关闭";
 "exhaustion.mode.remind" = "弹窗提醒，任务继续";
 "exhaustion.mode.interrupt" = "中断当前任务并提醒";

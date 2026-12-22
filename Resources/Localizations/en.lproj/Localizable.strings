@@ -307,6 +307,8 @@
 "usage.apiBalance" = "Available API balance";
 "usage.balanceCurrencyUnknown" = "Balance · currency unspecified";
 "codexCredits.title" = "Credit balance";
+"codexCredits.weeklyExhausted" = "Weekly limit reached";
+"codexCredits.fiveHourExhausted" = "5-hour limit reached";
 "exhaustion.mode.off" = "Off";
 "exhaustion.mode.remind" = "Show alert and keep running";
 "exhaustion.mode.interrupt" = "Interrupt the current task and alert";

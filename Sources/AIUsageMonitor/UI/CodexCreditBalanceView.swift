@@ -6,6 +6,7 @@ struct CodexCreditBalanceView: View {
   let grant: CodexCreditGrant?
   let now: Date
   var isStale = false
+  var isHighlighted = false
   var onOpenBalance: (() -> Void)?
 
   var body: some View {
@@ -24,6 +25,7 @@ struct CodexCreditBalanceView: View {
           Text(amountText)
             .font(.system(size: 13, weight: .semibold, design: .rounded))
             .monospacedDigit()
+            .foregroundStyle(isHighlighted ? Color.accentColor : Color.primary)
         }
         .font(.system(size: 11))
 
@@ -78,10 +80,8 @@ struct CodexCreditBalanceView: View {
 
   static func amountText(_ credits: CodexCreditBalance) -> String {
     switch credits.amount {
-    case .balance(let amount):
-      return amount.formatted(
-        .number.locale(L10n.locale).precision(.fractionLength(0))
-          .rounded(rule: .toNearestOrAwayFromZero))
+    case .balance:
+      return credits.formattedBalance ?? "—"
     case .unlimited:
       return L10n.text("codexCredits.unlimited", "无限")
     case .available:

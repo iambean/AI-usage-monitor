@@ -48,6 +48,7 @@ used for the menu-bar summary. Provider order and the displayed window can be cu
 
 - Native SwiftUI menu bar experience for macOS 13 and later
 - Menu bar shows only the icon and usage value; click to see details
+- When either Codex Default limit (5-hour or weekly) is reached, the menu bar shows the full credit balance rounded to the nearest whole credit. It returns to the selected percentage when regular usage resumes and keeps the percentage if no numeric balance is available.
 - Exactly one default provider for the menu bar, with selectable windows and provider ordering
 - Independent quota bars and reset countdowns per window, with exact dates and time zones on hover
 - Codex reset counts and expiry details, with confirmation before redemption and idempotent retries
