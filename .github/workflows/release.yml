@@ -4,26 +4,42 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to build on the Intel fallback runner
+        type: string
+        required: true
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref_name }}
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   release:
     name: Build and publish Apple Silicon release
-    runs-on: macos-26
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 30
     env:
       GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
     steps:
+      - name: Validate release tag format
+        shell: bash
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Release tag must use the vMAJOR.MINOR.PATCH format"
+            exit 1
+          fi
+
       - name: Check out tagged source
         uses: actions/checkout@v6
         with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
           fetch-depth: 0
           persist-credentials: true
 
@@ -38,11 +54,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          tag="$GITHUB_REF_NAME"
-          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::Release tag must use the vMAJOR.MINOR.PATCH format; received $tag"
-            exit 1
-          fi
+          tag="$RELEASE_TAG"
 
           version=$(
             /usr/libexec/PlistBuddy \
@@ -139,4 +151,6 @@ jobs:
           git add appcast.xml
           git diff --cached --quiet && exit 0
           git commit -m "chore(release): 更新 ${{ steps.release.outputs.tag }} appcast"
+          git fetch origin main
+          git rebase origin/main
           git push origin HEAD:main
