@@ -110,26 +110,28 @@ struct ProviderUsageRow: View {
         }
       }
       .buttonStyle(.plain)
-      Spacer(minLength: 4)
-      VStack(alignment: .trailing, spacing: 1) {
-        amount(metric, size: 18)
-          .accessibilityIdentifier("usage-summary-\(state.id.rawValue)")
-        Text(
-          metric.map { UsagePresentation.caption($0, providerID: state.id) }
-            ?? L10n.text("monitor.windowUnavailable", "窗口暂不可用")
-        )
-        .font(.system(size: 9))
-        .foregroundStyle(.secondary)
-        .multilineTextAlignment(.trailing)
+      UsageAreaButton(action: usageAction(for: metric)) {
+        VStack(alignment: .trailing, spacing: 1) {
+          Text(metric?.value.displayText ?? "—")
+            .font(.system(size: 18, weight: .semibold, design: .rounded))
+            .monospacedDigit()
+          Text(
+            metric.map { UsagePresentation.caption($0, providerID: state.id) }
+              ?? L10n.text("monitor.windowUnavailable", "窗口暂不可用")
+          )
+          .font(.system(size: 9))
+          .foregroundStyle(.secondary)
+          .multilineTextAlignment(.trailing)
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
       }
+      .accessibilityIdentifier("usage-summary-\(state.id.rawValue)")
     }
   }
 
-  private func amount(_ metric: UsageMetric?, size: CGFloat) -> some View {
-    let action = metric.flatMap { metric in
-      onOpenUsage.map { open in { open(.metric(providerID: state.id, metric: metric)) } }
-    }
-    return UsageAmountView(value: metric?.value.displayText ?? "—", size: size, action: action)
+  private func usageAction(for metric: UsageMetric?) -> (() -> Void)? {
+    guard let metric, let onOpenUsage else { return nil }
+    return { onOpenUsage(.metric(providerID: state.id, metric: metric)) }
   }
 
   private var statusContent: some View {
@@ -162,27 +164,31 @@ struct ProviderUsageRow: View {
               ? [GridItem(.flexible())] : [GridItem(.flexible()), GridItem(.flexible())], spacing: 8
           ) {
             ForEach(group.metrics) { metric in
-              VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline) {
-                  Text(metric.label.replacingOccurrences(of: "Spark · ", with: ""))
-                    .font(.system(size: 10)).foregroundStyle(.secondary)
-                  Spacer(minLength: 3)
-                  amount(metric, size: 13)
-                    .accessibilityIdentifier("usage-detail-\(state.id.rawValue)-\(metric.id)")
+              UsageAreaButton(action: usageAction(for: metric)) {
+                VStack(alignment: .leading, spacing: 3) {
+                  HStack(alignment: .firstTextBaseline) {
+                    Text(metric.label.replacingOccurrences(of: "Spark · ", with: ""))
+                      .font(.system(size: 10)).foregroundStyle(.secondary)
+                    Spacer(minLength: 3)
+                    Text(metric.value.displayText)
+                      .font(.system(size: 13, weight: .semibold, design: .rounded))
+                      .monospacedDigit()
+                  }
+                  if let fraction = metric.value.availableFraction {
+                    AvailabilityBar(fraction: fraction)
+                      .accessibilityLabel(
+                        UsagePresentation.caption(metric, providerID: state.id) + " "
+                          + metric.value.displayText)
+                  }
+                  if let text = UsagePresentation.resetText(metric, now: now) {
+                    Text(text).font(.system(size: 10)).foregroundStyle(.secondary)
+                      .help(metric.resetsAt.map(UsagePresentation.fullDate) ?? text)
+                  }
                 }
-                if let fraction = metric.value.availableFraction {
-                  AvailabilityBar(fraction: fraction)
-                    .accessibilityLabel(
-                      UsagePresentation.caption(metric, providerID: state.id) + " "
-                        + metric.value.displayText)
-                }
-                if let text = UsagePresentation.resetText(metric, now: now) {
-                  Text(text).font(.system(size: 10)).foregroundStyle(.secondary)
-                    .help(metric.resetsAt.map(UsagePresentation.fullDate) ?? text)
-                }
+                .padding(compact ? 7 : 9)
+                .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.055)))
               }
-              .padding(compact ? 7 : 9)
-              .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.055)))
+              .accessibilityIdentifier("usage-detail-\(state.id.rawValue)-\(metric.id)")
             }
           }
         }
@@ -191,30 +197,30 @@ struct ProviderUsageRow: View {
   }
 }
 
-struct UsageAmountView: View {
-  let value: String
-  let size: CGFloat
-  var detail: String?
+struct UsageAreaButton<Label: View>: View {
   let action: (() -> Void)?
+  var detail: String?
+  @ViewBuilder let label: () -> Label
   @State private var isHovered = false
 
   var body: some View {
-    Group {
-      if let action {
-        let hint = L10n.text("usage.openDetails", "打开用量")
-        Button(action: action) {
-          Text(value)
-            .foregroundStyle(isHovered ? Color.accentColor : Color.primary)
-        }
-        .buttonStyle(.plain)
-        .help([hint, detail].compactMap { $0 }.joined(separator: " · "))
-        .accessibilityHint(hint)
-        .onHover { isHovered = $0 }
-      } else {
-        Text(value).help(detail ?? value)
+    if let action {
+      let hint = L10n.text("usage.openDetails", "打开用量")
+      Button(action: action) {
+        label()
+          .overlay {
+            RoundedRectangle(cornerRadius: 7)
+              .fill(Color.accentColor.opacity(isHovered ? 0.065 : 0))
+              .allowsHitTesting(false)
+          }
+          .contentShape(Rectangle())
       }
+      .buttonStyle(.plain)
+      .help(detail.map { hint + " · " + $0 } ?? hint)
+      .accessibilityHint(hint)
+      .onHover { isHovered = $0 }
+    } else {
+      label()
     }
-    .font(.system(size: size, weight: .semibold, design: .rounded))
-    .monospacedDigit()
   }
 }
