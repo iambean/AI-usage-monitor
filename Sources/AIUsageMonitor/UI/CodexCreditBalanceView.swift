@@ -6,6 +6,7 @@ struct CodexCreditBalanceView: View {
   let grant: CodexCreditGrant?
   let now: Date
   var isStale = false
+  var onOpenBalance: (() -> Void)?
 
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
@@ -16,13 +17,10 @@ struct CodexCreditBalanceView: View {
         Text(L10n.text("codexCredits.title", "Credit 余额"))
           .fontWeight(.medium)
         Spacer(minLength: 4)
-        Text(amountText)
-          .font(.system(size: 13, weight: .semibold, design: .rounded))
-          .monospacedDigit()
-          .help(amountHelpText)
+        UsageAmountView(value: amountText, size: 13, detail: amountHelpText, action: onOpenBalance)
+          .accessibilityIdentifier("usage-credit-balance")
       }
       .font(.system(size: 11))
-      .accessibilityElement(children: .combine)
 
       VStack(alignment: .leading, spacing: 4) {
         if let date = credits.expiresAt {

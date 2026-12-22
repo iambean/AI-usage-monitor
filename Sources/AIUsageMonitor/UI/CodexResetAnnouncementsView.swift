@@ -89,6 +89,9 @@ struct CodexResetAnnouncementsView: View {
         Text(L10n.text("resets.heading", "Codex 重置公告")).font(.title2.bold())
         Text("Tibo · @thsottiaux").font(.callout).foregroundStyle(.secondary)
         Spacer()
+        Button(L10n.text("resets.alert.previewButton", "预览浮窗")) {
+          model.previewResetAnnouncement()
+        }
         Button {
           requestedRefresh = true
           model.refreshResetAnnouncements(manual: true)

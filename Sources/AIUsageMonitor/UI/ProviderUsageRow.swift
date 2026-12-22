@@ -11,6 +11,7 @@ struct ProviderUsageRow: View {
   var resetInProgress = false
   var resetFeedback: CodexResetFeedback?
   var onDismissResetFeedback: () -> Void = {}
+  var onOpenUsage: ((UsageTrendDestination) -> Void)?
   @State private var resetCreditsExpanded = false
   @State private var confirmReset = false
 
@@ -54,7 +55,8 @@ struct ProviderUsageRow: View {
                 credits: credits,
                 grant: state.codexCreditGrant,
                 now: context.date,
-                isStale: state.status == .stale
+                isStale: state.status == .stale,
+                onOpenBalance: onOpenUsage.map { open in { open(.creditBalance) } }
               )
             }
             CodexResetCreditsView(
@@ -110,9 +112,8 @@ struct ProviderUsageRow: View {
       .buttonStyle(.plain)
       Spacer(minLength: 4)
       VStack(alignment: .trailing, spacing: 1) {
-        Text(metric?.value.displayText ?? "—")
-          .font(.system(size: 18, weight: .semibold, design: .rounded))
-          .monospacedDigit()
+        amount(metric, size: 18)
+          .accessibilityIdentifier("usage-summary-\(state.id.rawValue)")
         Text(
           metric.map { UsagePresentation.caption($0, providerID: state.id) }
             ?? L10n.text("monitor.windowUnavailable", "窗口暂不可用")
@@ -122,6 +123,13 @@ struct ProviderUsageRow: View {
         .multilineTextAlignment(.trailing)
       }
     }
+  }
+
+  private func amount(_ metric: UsageMetric?, size: CGFloat) -> some View {
+    let action = metric.flatMap { metric in
+      onOpenUsage.map { open in { open(.metric(providerID: state.id, metric: metric)) } }
+    }
+    return UsageAmountView(value: metric?.value.displayText ?? "—", size: size, action: action)
   }
 
   private var statusContent: some View {
@@ -159,8 +167,8 @@ struct ProviderUsageRow: View {
                   Text(metric.label.replacingOccurrences(of: "Spark · ", with: ""))
                     .font(.system(size: 10)).foregroundStyle(.secondary)
                   Spacer(minLength: 3)
-                  Text(metric.value.displayText)
-                    .font(.system(size: 13, weight: .semibold, design: .rounded)).monospacedDigit()
+                  amount(metric, size: 13)
+                    .accessibilityIdentifier("usage-detail-\(state.id.rawValue)-\(metric.id)")
                 }
                 if let fraction = metric.value.availableFraction {
                   AvailabilityBar(fraction: fraction)
@@ -180,5 +188,33 @@ struct ProviderUsageRow: View {
         }
       }
     }
+  }
+}
+
+struct UsageAmountView: View {
+  let value: String
+  let size: CGFloat
+  var detail: String?
+  let action: (() -> Void)?
+  @State private var isHovered = false
+
+  var body: some View {
+    Group {
+      if let action {
+        let hint = L10n.text("usage.openDetails", "打开用量")
+        Button(action: action) {
+          Text(value)
+            .foregroundStyle(isHovered ? Color.accentColor : Color.primary)
+        }
+        .buttonStyle(.plain)
+        .help([hint, detail].compactMap { $0 }.joined(separator: " · "))
+        .accessibilityHint(hint)
+        .onHover { isHovered = $0 }
+      } else {
+        Text(value).help(detail ?? value)
+      }
+    }
+    .font(.system(size: size, weight: .semibold, design: .rounded))
+    .monospacedDigit()
   }
 }

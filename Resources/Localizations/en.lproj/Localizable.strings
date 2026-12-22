@@ -4,7 +4,6 @@
 "common.quit" = "Quit";
 "common.refresh" = "Refresh";
 "common.settings" = "Settings";
-"common.trends" = "Trends";
 
 "exhaustion.dialog.title" = "Codex allowance exhausted";
 "exhaustion.dialog.windowTitle" = "Codex usage alert";
@@ -128,14 +127,15 @@
 "trends.range.7d" = "7 days";
 "trends.range.30d" = "30 days";
 "trends.recordingNote" = "Stored only on this Mac; successful refreshes are kept for up to 30 days";
-"trends.title" = "Usage Trends";
+"trends.title" = "Usage";
+"usage.openDetails" = "Open usage";
 "trends.value" = "Usage";
 "trends.codex.view" = "Show";
 "trends.codex.remaining" = "Remaining";
 "trends.codex.used" = "Used";
 "trends.codex.showCreditBalance" = "Show balance";
-"trends.codex.creditBalanceMode" = "Remaining balance";
-"trends.codex.creditConsumptionMode" = "Cumulative use";
+"trends.codex.creditBalanceMode" = "Remaining";
+"trends.codex.creditConsumptionMode" = "Used";
 "trends.codex.creditsEstimated" = "Estimated credit use";
 "trends.codex.creditsEmpty" = "Two consecutive balance samples for the same account are needed to estimate credit use.";
 "trends.codex.creditMethod" = "Adds up balance decreases between consecutive samples. Expiration, top-ups, and balance adjustments may affect the estimate.";
@@ -366,6 +366,8 @@
 "resets.updated" = "Last sync · %@";
 "resets.estimate" = "Estimated time · %@";
 "resets.alert.title" = "Codex reset news";
+"resets.alert.preview" = "Sample announcement for previewing the reset news popup.";
+"resets.alert.previewButton" = "Preview popup";
 "resets.alert.count" = "%d new";
 "resets.alert.close" = "Dismiss reset news";
 "resets.alert.open" = "View all posts";

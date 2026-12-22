@@ -4,7 +4,6 @@
 "common.quit" = "退出";
 "common.refresh" = "刷新";
 "common.settings" = "设置";
-"common.trends" = "趋势";
 
 "exhaustion.dialog.title" = "Codex 额度已用完";
 "exhaustion.dialog.windowTitle" = "Codex 额度提醒";
@@ -128,14 +127,15 @@
 "trends.range.7d" = "7 天";
 "trends.range.30d" = "30 天";
 "trends.recordingNote" = "仅保存在本机，最多保留 30 天成功刷新记录";
-"trends.title" = "用量趋势";
+"trends.title" = "用量";
+"usage.openDetails" = "打开用量";
 "trends.value" = "用量";
 "trends.codex.view" = "显示";
 "trends.codex.remaining" = "剩余额度";
 "trends.codex.used" = "已用额度";
 "trends.codex.showCreditBalance" = "显示余额";
-"trends.codex.creditBalanceMode" = "剩余余额";
-"trends.codex.creditConsumptionMode" = "累计消耗";
+"trends.codex.creditBalanceMode" = "剩余";
+"trends.codex.creditConsumptionMode" = "消耗";
 "trends.codex.creditsEstimated" = "Credit 累计消耗估算";
 "trends.codex.creditsEmpty" = "同一账户有两次连续的余额采样后，即可查看 Credit 消耗估算。";
 "trends.codex.creditMethod" = "累计连续采样之间的余额减少量。到期、充值或余额调整可能影响估算。";
@@ -366,6 +366,8 @@
 "resets.updated" = "上次同步 · %@";
 "resets.estimate" = "预告时间参考 · %@";
 "resets.alert.title" = "Codex 重置动态";
+"resets.alert.preview" = "模拟公告 · 仅用于预览重置动态浮窗。";
+"resets.alert.previewButton" = "预览浮窗";
 "resets.alert.count" = "%d 条新消息";
 "resets.alert.close" = "关闭动态弹窗";
 "resets.alert.open" = "查看全部公告";

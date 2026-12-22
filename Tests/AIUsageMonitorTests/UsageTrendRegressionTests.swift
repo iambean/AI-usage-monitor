@@ -86,6 +86,55 @@ final class UsageTrendRegressionTests: XCTestCase {
   }
 
   @MainActor
+  func testUsageDestinationsSelectExactMetricAndCreditBalanceInTheSameView() async throws {
+    _ = NSApplication.shared
+    let reference = Date().addingTimeInterval(-30)
+    let weekly = UsageMetric(id: "codex.secondary", label: "周期", value: .availablePercent(80),
+      resetsAt: nil, resetDescription: nil, period: .weekly)
+    let kimi = UsageMetric(id: "kimi.5h", label: "5 小时", value: .availablePercent(60),
+      resetsAt: nil, resetDescription: nil, period: .fiveHour)
+    let unsampled = UsageMetric(id: "kimi.weekly", label: "周期", value: .availablePercent(90),
+      resetsAt: nil, resetDescription: nil, period: .weekly)
+    let history = [
+      UsageHistoryPoint(providerID: .codex, metricID: weekly.id, metricLabel: weekly.label,
+        recordedAt: reference, value: 80, scale: .percent, unit: "%"),
+      UsageHistoryPoint(providerID: .kimi, metricID: kimi.id, metricLabel: kimi.label,
+        recordedAt: reference, value: 60, scale: .percent, unit: "%"),
+      credit(300, at: reference),
+    ]
+    let model = AppModel(previewStates: [.loading(.codex), .loading(.kimi)], previewHistory: history)
+    let navigation = UsageTrendNavigation()
+    navigation.destination = .metric(providerID: .codex, metric: weekly)
+    var projection = UsageTrendProjection.empty
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 740, height: 650),
+      styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = NSHostingView(
+      rootView: UsageTrendView(navigation: navigation, onProjectionChange: { projection = $0 })
+        .environmentObject(model))
+    window.orderFront(nil)
+    defer { window.close() }
+    try await Task.sleep(nanoseconds: 120_000_000)
+    XCTAssertEqual(projection.selectedWindowID, "codex|codex.secondary|percent|%")
+    XCTAssertEqual(projection.chartData.points.map(\.value), [80])
+
+    navigation.destination = .creditBalance
+    try await Task.sleep(nanoseconds: 80_000_000)
+    XCTAssertEqual(projection.chartData.points.map(\.metricID), [UsageHistoryStore.codexCreditBalanceMetricID])
+    XCTAssertEqual(projection.chartData.points.map(\.value), [300])
+
+    navigation.destination = .metric(providerID: .kimi, metric: kimi)
+    try await Task.sleep(nanoseconds: 80_000_000)
+    XCTAssertEqual(projection.selectedWindowID, "kimi|kimi.5h|percent|%")
+    XCTAssertEqual(projection.chartData.points.map(\.value), [60])
+
+    navigation.destination = .metric(providerID: .kimi, metric: unsampled)
+    try await Task.sleep(nanoseconds: 80_000_000)
+    XCTAssertEqual(projection.selectedWindowID, "kimi|kimi.weekly|percent|%")
+    XCTAssertTrue(projection.chartData.points.isEmpty)
+  }
+
+  @MainActor
   func testNativeTimeRangeSwitchingWithFullHistory() async throws {
     let history = try fullHistory()
     let codexPoints = history.filter { $0.providerID == .codex }
@@ -251,11 +300,56 @@ final class UsageTrendRegressionTests: XCTestCase {
     XCTAssertEqual(remaining.forecasts, query(balances).forecasts)
   }
 
-  private func credit(_ balance: Double, at time: Date, scope: String = "current") -> UsageHistoryPoint {
+  func testCreditAccountCombinesPlansWithoutTreatingTransitionsAsSpend() {
+    let plus = CodexPlanObservation(accountKey: "same-account", tier: "plus")
+    let pro = CodexPlanObservation(accountKey: "same-account", tier: "prolite")
+    func sample(_ balance: Double, _ offset: Double, _ scope: String, _ plan: CodexPlanObservation?)
+      -> UsageHistoryPoint
+    {
+      credit(balance, at: now.addingTimeInterval(offset), scope: scope, plan: plan)
+    }
+    let history = [
+      sample(500, -6000, "plus-scope", nil), sample(490, -5400, "plus-scope", plus),
+      sample(340, -4800, "pro-scope", pro),
+      sample(160, -3600, "plus-scope", plus), sample(140, -2400, "plus-scope", plus),
+      sample(120, -1200, "plus-scope", plus), sample(100, 0, "plus-scope", plus),
+      sample(700, -2400, "other-scope", CodexPlanObservation(accountKey: "other-account", tier: "plus")),
+    ]
+    func query(_ mode: CodexTrendMode) -> UsageTrendProjection {
+      UsageTrendQuery(history: history, providerID: .codex, duration: 86_400,
+        currentAccountScope: "plus-scope", now: now, codexMode: mode).projection()
+    }
+    let remaining = query(.creditRemaining)
+    XCTAssertEqual(remaining.accounts.map(\.id), ["same-account", "other-account"])
+    XCTAssertEqual(remaining.currentAccountID, "same-account")
+    XCTAssertEqual(remaining.selectedAccountID, "same-account")
+    XCTAssertEqual(remaining.chartData.points.map(\.value), [500, 490, 340, 160, 140, 120, 100])
+    XCTAssertEqual(remaining.chartData.segments.map(\.count), [2, 1, 4])
+    let consumed = query(.creditConsumption)
+    XCTAssertEqual(consumed.chartData.points.map(\.value), [0, 10, 10, 10, 30, 50, 70])
+    XCTAssertEqual(consumed.chartData.segments.map(\.count), [2, 1, 4])
+    XCTAssertEqual(consumed.forecasts.first?.estimatedAt, now.addingTimeInterval(6000))
+    XCTAssertEqual(consumed.forecasts, remaining.forecasts)
+  }
+
+  func testCurrentCreditAccountUsesPriorPlanHistoryBeforeTheFirstNewPlanSample() {
+    let previous = credit(480, at: now, scope: "old-scope",
+      plan: CodexPlanObservation(accountKey: "same-account", tier: "plus"))
+    let projection = UsageTrendQuery(
+      history: [previous], providerID: .codex, duration: 86_400, currentAccountScope: "new-scope",
+      now: now, codexMode: .creditRemaining, currentCodexAccountKey: "same-account").projection()
+    XCTAssertEqual(projection.accounts.map(\.id), ["same-account"])
+    XCTAssertEqual(projection.selectedAccountID, projection.currentAccountID)
+    XCTAssertEqual(projection.chartData.points.map(\.value), [480])
+  }
+
+  private func credit(
+    _ balance: Double, at time: Date, scope: String = "current", plan: CodexPlanObservation? = nil
+  ) -> UsageHistoryPoint {
     UsageHistoryPoint(
       providerID: .codex, metricID: UsageHistoryStore.codexCreditBalanceMetricID,
       metricLabel: "Credit 余额", recordedAt: time, value: balance, scale: .quantity, unit: "credits",
-      accountScope: scope)
+      accountScope: scope, codexPlan: plan)
   }
 
   @MainActor

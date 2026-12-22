@@ -123,13 +123,20 @@ enum UsageHistoryInsights {
     }
   }
 
-  static func segments(_ points: [UsageHistoryPoint]) -> [[UsageHistoryPoint]] {
+  static func segments(
+    _ points: [UsageHistoryPoint], splitOnSourceChange: Bool = false
+  ) -> [[UsageHistoryPoint]] {
+    // Credit can show several chronological plan periods within one account.
+    // Keep changes across plan boundaries out of the consumption estimate.
+    let groups = splitOnSourceChange ? [points]
+      : Array(Dictionary(grouping: points, by: \.seriesID).values)
     var result: [[UsageHistoryPoint]] = []
-    for group in Dictionary(grouping: points, by: \.seriesID).values {
+    for group in groups {
       var segment: [UsageHistoryPoint] = []
       for point in group.sorted(by: { $0.recordedAt < $1.recordedAt }) {
         if let last = segment.last,
-          point.recordedAt.timeIntervalSince(last.recordedAt) > maximumContinuousGap
+          last.seriesID != point.seriesID
+            || point.recordedAt.timeIntervalSince(last.recordedAt) > maximumContinuousGap
         {
           result.append(segment)
           segment = []

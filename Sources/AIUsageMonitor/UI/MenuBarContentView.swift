@@ -66,7 +66,10 @@ struct MenuBarContentView: View {
           onReset: state.id == .codex ? { model.consumeCodexReset() } : nil,
           resetInProgress: model.resetInProgress,
           resetFeedback: state.id == .codex ? model.resetFeedback : nil,
-          onDismissResetFeedback: { model.dismissResetFeedback() }
+          onDismissResetFeedback: { model.dismissResetFeedback() },
+          onOpenUsage: { destination in
+            UsageTrendWindowController.shared.show(model: model, destination: destination)
+          }
         )
         if index < model.providerStates.count - 1 { Divider().padding(.vertical, 8) }
       }
@@ -83,9 +86,6 @@ struct MenuBarContentView: View {
       HStack(spacing: 6) {
         footerButton(L10n.text("common.refresh", "刷新"), symbol: "arrow.clockwise") {
           model.refresh()
-        }
-        footerButton(L10n.text("common.trends", "趋势"), symbol: "chart.line.uptrend.xyaxis") {
-          UsageTrendWindowController.shared.show(model: model)
         }
         footerButton(L10n.text("common.settings", "设置"), symbol: "gearshape") {
           SettingsWindowPresenter.live { SettingsWindowController.shared.show(model: model) }

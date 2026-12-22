@@ -83,7 +83,7 @@ struct CodexAnnouncementPopupView: View {
             if post.id != popup.posts.first?.id { Divider() }
             HStack {
               Text(post.kind.label).fontWeight(.semibold).foregroundStyle(post.kind.color)
-              Text("Tibo").foregroundStyle(.secondary)
+              if post.url != nil { Text("Tibo").foregroundStyle(.secondary) }
               Text(UsageTrendFormatting.dateText(post.date)).foregroundStyle(.secondary)
                 .monospacedDigit()
               Spacer()

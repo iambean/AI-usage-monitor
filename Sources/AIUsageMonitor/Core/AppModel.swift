@@ -860,6 +860,23 @@ final class AppModel: ObservableObject {
     }
   }
 
+  func previewResetAnnouncement() {
+    let now = Date()
+    presentResetAnnouncements([
+      CodexResetAnnouncement(
+        id: "preview", date: now, kind: .upcoming,
+        text: L10n.text("resets.alert.preview", "模拟公告 · 仅用于预览重置动态浮窗。"),
+        scheduledFor: now.addingTimeInterval(3_600))
+    ])
+  }
+
+  private func presentResetAnnouncements(_ posts: [CodexResetAnnouncement]) {
+    announcementPopup.present(posts) { [weak self] in
+      guard let self else { return }
+      CodexResetWindow.shared.show(model: self, revealLatest: true)
+    }
+  }
+
   func refreshResetAnnouncements(manual: Bool = false) {
     guard hasStarted, !isPreview, !refreshingAnnouncements, isProviderEnabled(.codex) else { return }
     let now = Date()
@@ -876,10 +893,7 @@ final class AppModel: ObservableObject {
         resetArchive = updated
         announcementSyncFailed = false
         reconcileAnnouncements()
-        announcementPopup.present(updated.freshPosts(since: archive)) { [weak self] in
-          guard let self else { return }
-          CodexResetWindow.shared.show(model: self, revealLatest: true)
-        }
+        presentResetAnnouncements(updated.freshPosts(since: archive))
       } catch {
         if !Task.isCancelled { self?.announcementSyncFailed = true }
       }

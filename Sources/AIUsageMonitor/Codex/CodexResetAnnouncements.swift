@@ -28,7 +28,7 @@ struct CodexResetArchive: Codable, Equatable, Sendable {
   // If only one source responds at first launch, the other may later backfill years of posts.
   var initialBackfillCutoff: Date?
 
-  static let pollInterval: TimeInterval = 60
+  static let pollInterval: TimeInterval = 5 * 60
 
   func freshPosts(since previous: Self) -> [CodexResetAnnouncement] {
     guard previous.lastSync != nil || !previous.posts.isEmpty else { return [] }

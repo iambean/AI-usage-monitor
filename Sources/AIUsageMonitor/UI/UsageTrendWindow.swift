@@ -44,13 +44,25 @@ private enum CodexTrendCategory: CaseIterable {
   }
 }
 
+enum UsageTrendDestination {
+  case metric(providerID: ProviderID, metric: UsageMetric)
+  case creditBalance
+}
+
+@MainActor
+final class UsageTrendNavigation: ObservableObject {
+  @Published var destination: UsageTrendDestination?
+}
+
 struct UsageTrendView: View {
   @EnvironmentObject private var model: AppModel
+  @ObservedObject var navigation = UsageTrendNavigation()
   var onProjectionChange: ((UsageTrendProjection) -> Void)?
   var onViewportBoundsChange: ((CGRect, CGRect) -> Void)?
   @State private var selectedProviderID = ProviderID.codex
   @State private var selectedRange = UsageTrendRange.week
   @State private var selectedWindowID = ""
+  @State private var requestedWindow: UsageTrendWindowOption?
   @State private var selectedAccountID = UsageTrendAccountOption.all
   @State private var selectedCreditAccountID = UsageTrendAccountOption.all
   @State private var codexTrendCategory = CodexTrendCategory.remaining
@@ -91,11 +103,8 @@ struct UsageTrendView: View {
     .onChange(of: providerIDs) { _ in
       synchronizeSelection()
     }
-    .onChange(of: selectedProviderID) { _ in
-      selectedWindowID = ""
-      selectedAccountID = UsageTrendAccountOption.all
-      hoverState.clear()
-      rebuildChartData()
+    .onReceive(navigation.$destination) { destination in
+      if let destination { navigate(to: destination) }
     }
     .onChange(of: selectedRange) { _ in
       hoverState.clear()
@@ -103,6 +112,9 @@ struct UsageTrendView: View {
     }
     .onChange(of: codexTrendMode) { _ in rebuildChartData() }
     .onChange(of: model.usageHistory) { _ in
+      rebuildChartData()
+    }
+    .onChange(of: model.state(for: selectedProviderID)?.accountScope) { _ in
       rebuildChartData()
     }
     .onChange(of: model.appLanguage) { _ in
@@ -114,7 +126,7 @@ struct UsageTrendView: View {
   private var content: some View {
     VStack(alignment: .leading, spacing: 16) {
       HStack(spacing: 12) {
-        Text(L10n.text("trends.title", "用量趋势"))
+        Text(L10n.text("trends.title", "用量"))
           .accessibilityIdentifier("usage-trend-title")
           .font(.system(size: 20, weight: .semibold))
           .background(viewportBounds("title"))
@@ -124,7 +136,7 @@ struct UsageTrendView: View {
         if !providerIDs.isEmpty {
           Picker(
             L10n.text("trends.provider", "数据源"),
-            selection: $selectedProviderID
+            selection: Binding(get: { selectedProviderID }, set: selectProvider)
           ) {
             ForEach(providerIDs, id: \.self) { providerID in
               Text(ProviderCatalog.metadata(for: providerID).name)
@@ -294,8 +306,8 @@ struct UsageTrendView: View {
 
       if isCreditTrend {
         let label = showsCreditBalance
-          ? L10n.text("trends.codex.creditBalanceMode", "剩余余额")
-          : L10n.text("trends.codex.creditConsumptionMode", "累计消耗")
+          ? L10n.text("trends.codex.creditBalanceMode", "剩余")
+          : L10n.text("trends.codex.creditConsumptionMode", "消耗")
         Toggle(label, isOn: $showsCreditBalance)
           .toggleStyle(.switch)
           .controlSize(.small)
@@ -407,7 +419,7 @@ struct UsageTrendView: View {
     if account.id == UsageTrendAccountOption.legacy {
       return L10n.text("trends.legacyHistory", "旧记录（未标记账户）")
     }
-    if account.id == model.state(for: selectedProviderID)?.accountScope {
+    if account.id == projection.currentAccountID {
       return L10n.text("trends.currentAccount", "当前账户")
     }
     return L10n.text("monitor.historicalAccount", "历史账户记录") + " · "
@@ -443,7 +455,7 @@ struct UsageTrendView: View {
         let needsSource = !isCreditTrend && chartData.latestPoints.count > 1
           && (selectedProviderID != .codex
             || (projection.selectedAccountID == UsageTrendAccountOption.all && projection.accounts.count > 1
-              && !projection.accounts.contains { $0.id == model.state(for: .codex)?.accountScope }))
+              && !projection.accounts.contains { $0.id == projection.currentAccountID }))
         Text(needsSource
           ? L10n.text("trends.chooseForecastSource", "选择单个用量窗口与记录来源后可查看估算。")
           : L10n.text("monitor.insufficientForecast", "连续样本不足、数据过旧或近期没有消耗，暂不预测耗尽时间。"))
@@ -494,18 +506,52 @@ struct UsageTrendView: View {
   private func synchronizeSelection() {
     guard let firstProviderID = providerIDs.first else { return }
     if !providerIDs.contains(selectedProviderID) {
-      selectedProviderID = firstProviderID
+      selectProvider(firstProviderID)
     }
+  }
+
+  private func selectProvider(_ providerID: ProviderID) {
+    selectedProviderID = providerID
+    selectedWindowID = ""
+    requestedWindow = nil
+    selectedAccountID = UsageTrendAccountOption.all
+    rebuildChartData()
+  }
+
+  private func navigate(to destination: UsageTrendDestination) {
+    selectedAccountID = UsageTrendAccountOption.all
+    selectedWindowID = ""
+    requestedWindow = nil
+    switch destination {
+    case .metric(let providerID, let metric):
+      selectedProviderID = providerID
+      codexTrendCategory = .remaining
+      if let point = UsageHistoryStore.historyPoint(
+        providerID: providerID, metric: metric, recordedAt: .distantPast)
+      {
+        let window = UsageTrendWindowOption(point: point)
+        requestedWindow = window
+        selectedWindowID = window.id
+      }
+    case .creditBalance:
+      selectedProviderID = .codex
+      codexTrendCategory = .credit
+      showsCreditBalance = true
+      selectedCreditAccountID = UsageTrendAccountOption.all
+    }
+    rebuildChartData()
   }
 
   private func rebuildChartData() {
     hoverState.clear()
+    let state = model.state(for: selectedProviderID)
     let query = UsageTrendQuery(
       history: model.usageHistory, providerID: selectedProviderID,
       duration: selectedRange.duration,
-      currentAccountScope: model.state(for: selectedProviderID)?.accountScope,
-      now: Date(), preferredMetricID: model.state(for: selectedProviderID)?.summaryMetric?.id,
-      language: model.appLanguage, codexMode: codexTrendMode)
+      currentAccountScope: state?.accountScope,
+      now: Date(), preferredMetricID: state?.summaryMetric?.id,
+      language: model.appLanguage, codexMode: codexTrendMode,
+      currentCodexAccountKey: state?.codexPlan?.accountKey, requestedWindow: requestedWindow)
     projection = query.projection(
       selectedWindowID: isCreditTrend ? "" : selectedWindowID,
       selectedAccountID: isCreditTrend ? selectedCreditAccountID : selectedAccountID)
@@ -732,10 +778,10 @@ struct UsageTrendChartData: Equatable {
   private let timestamps: [Date]
   private let hoverSeries: [[UsageHistoryPoint]]
 
-  init(points: [UsageHistoryPoint]) {
+  init(points: [UsageHistoryPoint], splitOnSourceChange: Bool = false) {
     let orderedPoints = points.sorted { $0.recordedAt < $1.recordedAt }
     self.points = orderedPoints
-    segments = UsageHistoryInsights.segments(orderedPoints)
+    segments = UsageHistoryInsights.segments(orderedPoints, splitOnSourceChange: splitOnSourceChange)
     var lineSeriesByPointID: [String: String] = [:]
     var isolatedPointIDs = Set<String>()
     var interior = Set<String>()
@@ -865,8 +911,14 @@ enum UsageTrendSelection {
 @MainActor
 final class UsageTrendWindowController: NSWindowController, NSWindowDelegate {
   static let shared = UsageTrendWindowController()
+  private let navigation = UsageTrendNavigation()
 
-  func show(model: AppModel) {
+  func show(model: AppModel, destination: UsageTrendDestination? = nil) {
+    if let destination {
+      navigation.destination = destination
+    } else if window == nil {
+      navigation.destination = nil
+    }
     let preferredScreen = NSApp.keyWindow?.screen ?? screenContainingMouse
     let trendWindow = window ?? makeWindow(model: model, screen: preferredScreen)
     updateLocalization()
@@ -877,12 +929,12 @@ final class UsageTrendWindowController: NSWindowController, NSWindowDelegate {
   }
 
   func updateLocalization() {
-    window?.title = L10n.text("trends.title", "用量趋势")
+    window?.title = L10n.text("trends.title", "用量")
   }
 
   private func makeWindow(model: AppModel, screen: NSScreen?) -> NSWindow {
     let rootView = AnyView(
-      UsageTrendView()
+      UsageTrendView(navigation: navigation)
         .environmentObject(model)
     )
     let trendWindow = NSWindow(
@@ -891,7 +943,7 @@ final class UsageTrendWindowController: NSWindowController, NSWindowDelegate {
       backing: .buffered,
       defer: false
     )
-    trendWindow.title = L10n.text("trends.title", "用量趋势")
+    trendWindow.title = L10n.text("trends.title", "用量")
     trendWindow.contentViewController = NSHostingController(rootView: rootView)
     trendWindow.delegate = self
     trendWindow.isReleasedWhenClosed = false

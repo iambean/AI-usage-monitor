@@ -15,11 +15,19 @@ struct AIUsageMonitorApp: App {
 
 @MainActor
 final class AIUsageMonitorAppDelegate: NSObject, NSApplicationDelegate {
-  let model = AppModel()
+  private let previewsResetAnnouncement =
+    ProcessInfo.processInfo.arguments.contains("--preview-reset-announcement")
+  lazy var model = previewsResetAnnouncement
+    ? AppModel(previewStates: [.loading(.codex)], previewLanguage: AppLanguageStore.load())
+    : AppModel()
   private var statusBarController: StatusBarController?
   private var terminationTask: Task<Void, Never>?
 
   func applicationDidFinishLaunching(_ notification: Notification) {
+    if previewsResetAnnouncement {
+      model.previewResetAnnouncement()
+      return
+    }
     statusBarController = StatusBarController(model: model)
   }
 

@@ -178,12 +178,12 @@ enum UsageHistoryStore {
       : retained
   }
 
-  private static func historyPoint(
+  static func historyPoint(
     providerID: ProviderID,
     metric: UsageMetric,
     recordedAt: Date,
-    accountScope: String?,
-    codexPlan: CodexPlanObservation?
+    accountScope: String? = nil,
+    codexPlan: CodexPlanObservation? = nil
   ) -> UsageHistoryPoint? {
     let value: Double
     let scale: UsageHistoryScale

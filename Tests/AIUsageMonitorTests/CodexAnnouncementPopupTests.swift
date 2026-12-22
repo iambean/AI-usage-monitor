@@ -29,7 +29,7 @@ final class CodexAnnouncementPopupTests: XCTestCase {
       CodexResetArchive.self, from: JSONEncoder().encode(current))
     current.merge(batch)
     XCTAssertTrue(current.freshPosts(since: reloaded).isEmpty)
-    XCTAssertEqual(CodexResetArchive.pollInterval, 60)
+    XCTAssertEqual(CodexResetArchive.pollInterval, 300)
   }
 
   func testPartialBaselineAndLateDelivery() {
